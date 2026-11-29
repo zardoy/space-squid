@@ -3,6 +3,7 @@ export const server = function (serv: Server) {
     base: 'weather',
     info: 'Sets the weather.',
     usage: '/weather <clear|rain>',
+    tab: ['weather', 'number'],
     op: true,
     parse (str) {
       const args = str.split(' ')

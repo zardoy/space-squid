@@ -432,6 +432,7 @@ export const server: ServerModule = async function (serv, options) {
     base: 'changeworld',
     info: 'to change world',
     usage: '/changeworld <world> (overworld | nether | end | any world created with /mv create)',
+    tab: ['world'],
     onlyPlayer: true,
     op: true,
     action (name, ctx) {
@@ -444,6 +445,7 @@ export const server: ServerModule = async function (serv, options) {
     base: 'seed',
     info: 'Get world\'s seed',
     usage: '/seed',
+    tab: [],
     action (data, ctx) {
       const world = ctx.player?.world ?? serv.overworld
       // todo need concept of command output

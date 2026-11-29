@@ -232,6 +232,7 @@ export const server = function (serv: Server, options: Options) {
     base: 'enderfight',
     info: 'Starts / resets the ender dragon fight',
     usage: '/enderfight <start|reset|state>',
+    tab: ['enderfight'],
     op: true,
     parse: (str) => (['start', 'reset', 'state'].includes(str.trim()) ? str.trim() : false),
     async action (what: string) {

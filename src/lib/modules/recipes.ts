@@ -153,6 +153,7 @@ export const server = function (serv: Server, options: Options) {
     base: 'recipe',
     info: 'Create / tune / regenerate custom dimensions (world recipes)',
     usage: '/recipe <list|info|new|set|regen|apply|edit|editor> ...',
+    tab: ['recipeAction'],
     op: true,
     parse: (str) => ({ tokens: str.trim().split(/\s+/).filter(Boolean), raw: str }),
     async action ({ tokens, raw }: { tokens: string[], raw: string }, ctx) {

@@ -116,6 +116,7 @@ export const server = async function (serv: Server, options: Options) {
     base: 'home',
     info: 'Teleport to your home',
     usage: '/home',
+    tab: [],
     op: false, // todo
     commandBlock: false,
     async action ({ }, { player }) {
@@ -126,6 +127,7 @@ export const server = async function (serv: Server, options: Options) {
     base: 'sethome',
     info: 'Set your home',
     usage: '/sethome',
+    tab: [],
     op: false, // todo
     commandBlock: false,
     async action ({ }, { player }) {

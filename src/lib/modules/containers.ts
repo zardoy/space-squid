@@ -280,6 +280,7 @@ export const server = (serv: Server, options: Options) => {
     base: 'loot',
     info: 'Puts a loot table into the container at a position (generated when it is opened)',
     usage: '/loot <x> <y> <z> <loot_table> [seed]   e.g. /loot ~ ~-1 ~ chests/simple_dungeon',
+    tab: ['blockX', 'blockY', 'blockZ', 'lootTable', 'number'],
     op: true,
     parse (str, ctx) {
       const [x, y, z, table, seed] = str.trim().split(/\s+/)

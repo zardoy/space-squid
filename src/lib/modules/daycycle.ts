@@ -44,7 +44,7 @@ export const server = function (serv: Server) {
     base: 'time',
     info: 'to change a time',
     usage: '/time <add|query|set> <value>',
-    tab: ['time'],
+    tab: ['time', 'timeValue'],
     op: true,
     parse (str) {
       const data = str.match(/^(add|query|set)(?: ([0-9]+|day|night))?/)

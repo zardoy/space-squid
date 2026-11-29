@@ -88,6 +88,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'op',
     info: 'Op a player',
     usage: '/op <player>',
+    tab: ['player'],
     op: true,
     parse (params) {
       if (!params.match(/([a-zA-Z0-9_]+)/)) return false
@@ -122,6 +123,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'deop',
     info: 'Deop a player',
     usage: '/deop <player>',
+    tab: ['player'],
     op: true,
     parse (params) {
       if (!params.match(/([a-zA-Z0-9_]+)/)) return false
@@ -154,6 +156,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'kick',
     info: 'to kick a player',
     usage: '/kick <player> [reason]',
+    tab: ['player', 'text'],
     op: true,
     parse (str) {
       if (!str.match(/([a-zA-Z0-9_]+)(?: (.*))?/)) { return false }
@@ -179,6 +182,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'ban',
     info: 'to ban a player',
     usage: '/ban <player> [reason]',
+    tab: ['player', 'text'],
     op: true,
     parse (str) {
       if (!str.match(/([a-zA-Z0-9_]+)(?: (.*))?/)) { return false }
@@ -263,6 +267,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'ban-ip',
     info: 'bans a specific IP',
     usage: '/ban-ip <ip> [reason]',
+    tab: ['text', 'text'],
     op: true,
     parse (str) {
       const argv = str.split(' ')
@@ -290,6 +295,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'banlist',
     info: 'Displays banlist.',
     usage: '/banlist',
+    tab: [],
     op: true,
     action (v, ctx) {
       const pllist = Object.keys(serv.bannedPlayers)
@@ -326,6 +332,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'pardon-ip',
     info: 'to pardon a player by ip',
     usage: '/pardon-ip <ip>',
+    tab: ['text'],
     op: true,
     action (IP: string, ctx) {
       serv.pardonIP(IP)
@@ -345,6 +352,7 @@ export const server = function (serv: Server, settings: Options) {
     base: 'pardon',
     info: 'to pardon a player',
     usage: '/pardon <player>',
+    tab: ['text'],
     op: true,
     parse (str) {
       if (!str.match(/([a-zA-Z0-9_]+)/)) { return false }

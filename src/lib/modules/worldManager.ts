@@ -84,6 +84,7 @@ export const server = function (serv: Server) {
     base: 'mv',
     info: 'Multiverse-style world management',
     usage: '/mv <create|list|info|who|tp|remove> ...',
+    tab: ['mvAction', 'mvTarget', 'mvEnvironment'],
     op: true,
     parse: (str) => tokenize(str),
     async action (tokens: string[], ctx) {
@@ -99,6 +100,7 @@ export const server = function (serv: Server) {
       base: 'mv' + sub,
       info: `/mv ${sub}`,
       usage: `/mv${sub} ...`,
+      tab: sub === 'create' ? ['text', 'worldEnvironment'] : sub === 'list' ? [] : ['world'],
       op: true,
       parse: (str) => tokenize(str),
       action: async (tokens: string[], ctx) => await actions[sub](tokens, ctx)

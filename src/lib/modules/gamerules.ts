@@ -32,6 +32,7 @@ export const server = function (serv: Server, options: Options) {
     base: 'gamerule',
     info: '',
     usage: '/gamerule <gamerule> <true|false>',
+    tab: ['gamerule', 'boolean'],
     op: true,
     parse (string, ctx) {
       return string.split(' ')

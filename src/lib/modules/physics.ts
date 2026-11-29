@@ -59,6 +59,7 @@ export const server = function (serv: Server) {
     base: 'velocity',
     info: 'Push velocity on player(s)',
     usage: '/velocity <player> <x> <y> <z>',
+    tab: ['player', 'number', 'number', 'number'],
     op: true,
     parse (str) {
       return str.match(/(.+?) (\d+) (\d+) (\d+)/) || false

@@ -198,6 +198,7 @@ export const server = function (serv: Server, options: Options) {
     base: 'pile',
     info: 'make a pile of entities',
     usage: '/pile <entities types>',
+    tab: ['entity', 'entity', 'entity', 'entity', 'entity', 'entity'],
     onlyPlayer: true,
     op: true,
     parse (str) {
@@ -231,6 +232,7 @@ export const server = function (serv: Server, options: Options) {
     base: 'attach',
     info: 'attach an entity on an other entity',
     usage: '/attach <carrier> <attached>',
+    tab: ['selector', 'selector'],
     op: true,
     parse (str, ctx) {
       const args = str.split(' ')

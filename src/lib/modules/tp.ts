@@ -7,6 +7,7 @@ export const server = (serv: Server) => {
     aliases: ['/tp'],
     info: 'to teleport a player',
     usage: '/teleport [target player] <destination player or x> [y] [z]',
+    tab: ['playerOrX', 'tpArg1', 'tpArg2', 'blockZ'],
     op: true,
     parse (str) {
       return str.match(/^(((.* )?~?-?\d* ~?-?\d* ~?-?\d*)|(.+ .+))$/) ? str.split(' ') : false

@@ -39,6 +39,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'ping',
     info: 'to pong!',
     usage: '/ping [number]',
+    tab: ['number'],
     action (params, ctx) {
       const num = params[0] * 1 + 1
 
@@ -54,6 +55,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'modpe',
     info: 'for modpe commands',
     usage: '/modpe <params>',
+    tab: ['text'],
     onlyPlayer: true,
     parse (str) { return str || false },
     action (str, ctx) {
@@ -69,6 +71,7 @@ export const server = function (serv: Server, { version }: Options) {
     ],
     info: 'to get version of the server',
     usage: '/version',
+    tab: [],
     action () {
       return 'This server is running flying-squid version ' + version
     }
@@ -78,6 +81,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'bug',
     info: 'to bug report',
     usage: '/bug',
+    tab: [],
     action () {
       return 'Report bugs or issues here: https://github.com/zardoy/flying-squid/issues'
     }
@@ -87,6 +91,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'selector',
     info: 'Get entities id from selector like @a',
     usage: '/selector <selector>',
+    tab: ['selector'],
     op: true,
     parse (str) {
       return str || false
@@ -157,6 +162,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'stop',
     info: 'Stop the server',
     usage: '/stop',
+    tab: [],
     op: true,
     action () {
       serv.quit('Server closed')
@@ -168,6 +174,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'say',
     info: 'Broadcast a message',
     usage: '/say <message>',
+    tab: ['text'],
     op: true,
     parse (params) {
       return params || false
@@ -183,6 +190,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'me',
     info: 'Displays a message about yourself',
     usage: '/me <message>',
+    tab: ['text'],
     op: true,
     parse (params) {
       return params || false

@@ -100,6 +100,21 @@ export class GameData {
     return undefined
   }
 
+  /** ids of every known loot table (options, jars, datapacks, __MC_GAMEDATA_URL), for /loot completion */
+  lootTableIds (): string[] {
+    const ids = new Set<string>()
+    const { lootTables } = this.options
+    if (lootTables && typeof lootTables === 'object') for (const id of Object.keys(lootTables)) ids.add(strip(id))
+    if (this.loaded) {
+      for (const dir of ['loot_table', 'loot_tables']) {
+        try {
+          for (const id of this.registry.list(dir)) ids.add(strip(id))
+        } catch {}
+      }
+    }
+    return [...ids].sort()
+  }
+
   itemTag (id: string): string[] {
     try { return this.registry.tag('item', id.replace(/^#/, '')).map(strip) } catch { return [] }
   }

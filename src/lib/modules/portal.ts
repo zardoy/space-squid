@@ -257,6 +257,7 @@ export const server = function (serv: Server, { version, worldFolder, noWorldReg
     base: 'portal',
     info: 'Create a portal frame',
     usage: '/portal <bottomLeft:<x> <y> <z>> <direction:x|z> <width> <height>',
+    tab: ['blockX', 'blockY', 'blockZ', 'axis', 'number', 'number'],
     onlyPlayer: true,
     op: true,
     parse (str, ctx) {

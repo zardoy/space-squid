@@ -35,6 +35,7 @@ export const server = function (serv: Server) {
     base: 'particle',
     info: 'emit a particle at a position',
     usage: '/particle <id> [amount] [<sizeX> <sizeY> <sizeZ>]',
+    tab: ['particle', 'number', 'number', 'number', 'number'],
     onlyPlayer: true,
     op: true,
     parse (str) {

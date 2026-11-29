@@ -47,6 +47,7 @@ export const server = function (serv: Server, { version }: Options) {
     aliases: ['/gm'],
     info: 'to change game mode',
     usage: '/gamemode <mode> [player]',
+    tab: ['gamemode', 'player'],
     op: true,
     parse (str, ctx) {
       const paramsSplit = str.split(' ')
@@ -110,6 +111,7 @@ export const server = function (serv: Server, { version }: Options) {
     aliases: ['/diff'],
     info: 'Sets the difficulty level',
     usage: '/difficulty <difficulty>',
+    tab: ['difficulty'],
     op: true,
     parse (str) {
       if (!str.match(/^([0-3])$/)) { return false }
@@ -205,6 +207,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'clear',
     info: '',
     usage: '/clear',
+    tab: ['selector', 'item', 'number'],
     parse (string, ctx) {
       let players = [] as Player[]
       const [playersArg, item, count] = string.split(' ')
@@ -253,7 +256,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'title',
     info: 'Show a title, subtitle, or action bar.',
     usage: '/title <targets> (title|subtitle|actionbar|times|clear|reset) <message|times>',
-    tab: ['selector', 'text'],
+    tab: ['selector', 'titleAction', 'text'],
     op: true,
     parse (str) {
       const match = str.match(/^(\S+)\s+(\S+)(?:\s+(.+))?$/)

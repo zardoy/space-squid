@@ -134,6 +134,7 @@ export const server = function (serv: Server) {
     base: 'playsoundforall',
     info: 'to play sound for everyone',
     usage: '/playsoundforall <sound_name> [volume] [pitch]',
+    tab: ['sound', 'number', 'number'],
     onlyPlayer: true,
     op: true,
     parse (str) {
@@ -155,6 +156,7 @@ export const server = function (serv: Server) {
     base: 'playsound',
     info: 'to play sound for yourself',
     usage: '/playsound <sound_name> [volume] [pitch]',
+    tab: ['sound', 'number', 'number'],
     onlyPlayer: true,
     op: true,
     parse (str) {

@@ -115,7 +115,7 @@ export const server = function (serv: Server) {
     base: 'kill',
     info: 'Kill entities',
     usage: '/kill <selector>|<player>',
-    tab: ['player'],
+    tab: ['selector'],
     op: true,
     parse (str) {
       return str || false

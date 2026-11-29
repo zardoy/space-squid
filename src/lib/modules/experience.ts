@@ -37,6 +37,7 @@ export const server = function (serv: Server) {
     base: 'xp',
     info: 'Give yourself experience',
     usage: '/xp <amount> [player] OR /xp <amount>L [player]',
+    tab: ['xp', 'player'],
     op: true,
     parse (str) {
       return str.match(/(-?\d+)(L)? ?([a-zA-Z0-9_]+)?/) || false
