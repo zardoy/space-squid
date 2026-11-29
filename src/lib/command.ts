@@ -77,6 +77,8 @@ class Command {
           success: output
         }
       } catch (err) {
+        // a UserError is the command's answer (bad block, bad mode, ...): the caller shows it as "Error: ..."
+        if (err?.userError) throw err
         console.error(`Error in command from ${ctx.player?.username || 'server'} "${command}":`)
         console.error(err)
         return {

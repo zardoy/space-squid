@@ -1,4 +1,6 @@
-import { skipMcPrefix } from '../utils'
+import UserError from '../user_error'
+import { blockMatchesArgument, parseBlockArgument } from '../blockArgument'
+import { splitCommandArgs } from '../commandArgs'
 
 import { Vec3 } from 'vec3'
 
@@ -83,34 +85,62 @@ export const server = function (serv: Server, { version }: Options) {
   const blocks = mcData.blocks
 
   const postFlatenning = serv.supportFeature('theFlattening')
-  // todo implement!
-  const usage = postFlatenning ? '/setblock <x> <y> <z> <id> [data]' : '/setblock <x> <y> <z> <block> |replace|keep|destroy|'
+
+  /** world and origin for relative (~) coordinates: the player's, or the overworld at 0 128 0 from the console */
+  const commandWorld = (ctx: { player?: Player }) => ({
+    world: ctx.player ? ctx.player.world : serv.overworld,
+    origin: ctx.player ? ctx.player.position : new Vec3(0, 128, 0)
+  })
+  const parsePosition = (args: string[], origin: Vec3) => {
+    const axes = ['x', 'y', 'z'] as const
+    const coords = args.map((value, i) => serv.posFromString(value, origin[axes[i]!]))
+    if (coords.some(c => !Number.isFinite(c))) throw new UserError(`Invalid position "${args.join(' ')}"`)
+    return new Vec3(coords[0]!, coords[1]!, coords[2]!).floored()
+  }
+  /** block argument -> state id; pre-flattening versions take a numeric data value after the block */
+  const parseBlock = (arg: string, data?: string) => {
+    if (postFlatenning) return parseBlockArgument(mcData, arg)
+    const parsed = parseBlockArgument(mcData, arg.replace(/\[.*$/, ''))
+    const meta = data && /^\d+$/.test(data) ? +data : 0
+    return { ...parsed, stateId: parsed.block.id << 4 | meta }
+  }
+  const placeBlock = async (world, position: Vec3, stateId: number, mode: string) => {
+    const old = await world.getBlockStateId(position)
+    if (mode === 'keep' && old !== 0) return false
+    if (old === stateId) return false
+    if (mode === 'destroy' && old !== 0) {
+      const oldBlock = postFlatenning ? mcData.blocksArray.find(b => old >= b.minStateId && old <= b.maxStateId) : blocks[old >> 4]
+      if (oldBlock) serv.dropItem?.(world, position.offset(0.5, 0.5, 0.5), oldBlock.name)
+    }
+    await serv.setBlock(world, position, stateId)
+    return true
+  }
+
   serv.commands.add({
     base: 'setblock',
     info: 'set a block at a position',
-    usage: usage,
+    usage: postFlatenning
+      ? '/setblock <x> <y> <z> <block>[property=value,...] [replace|keep|destroy]'
+      : '/setblock <x> <y> <z> <block> [data] [replace|keep|destroy]',
     op: true,
-    tab: ['blockX', 'blockY', 'blockZ', 'block', 'number'],
+    tab: postFlatenning
+      ? ['blockX', 'blockY', 'blockZ', 'block', 'setblockMode']
+      : ['blockX', 'blockY', 'blockZ', 'block', 'number', 'setblockMode'],
     parse (str) {
-      const results = str.match(/^(~|~?-?[0-9]+) (~|~?-?[0-9]+) (~|~?-?[0-9]+) ([\w_:0-9]+)(?: ([0-9]{1,3}))?/)
-      // todo parse properties & nbt!
-      if (!results) return false
-      return results
+      const args = splitCommandArgs(str)
+      if (args.length < 4) return false
+      return args
     },
-    action (params, ctx) {
-      let res = params.slice(1, 4)
-      if (ctx.player) res = res.map((val, i) => serv.posFromString(val, ctx.player!.position[['x', 'y', 'z'][i]]))
-      else res = res.map((val, i) => serv.posFromString(val, new Vec3(0, 128, 0)[['x', 'y', 'z'][i]]))
-
-      const blockParam = params[4]
-      const id = isNaN(+blockParam) ? mcData.blocksByName[skipMcPrefix(blockParam)]?.id : +blockParam
-      const data = parseInt(params[5] || '0', 10)
-      const stateId = postFlatenning
-        ? data ? (blocks[id].minStateId! + data) : blocks[id].defaultState!
-        : (id << 4 | data)
-
-      if (ctx.player) ctx.player.setBlock(new Vec3(+res[0], +res[1], +res[2]).floored(), stateId)
-      else serv.setBlock(serv.overworld, new Vec3(+res[0], +res[1], +res[2]).floored(), stateId)
+    async action (args, ctx) {
+      const { world, origin } = commandWorld(ctx)
+      const position = parsePosition(args.slice(0, 3), origin)
+      const rest = args.slice(4)
+      const data = !postFlatenning && rest[0] && /^\d+$/.test(rest[0]) ? rest.shift() : undefined
+      const mode = rest[0] ?? 'replace'
+      if (!['replace', 'keep', 'destroy'].includes(mode)) throw new UserError(`Unknown mode "${mode}" (replace, keep, destroy)`)
+      const { stateId } = parseBlock(args[3]!, data)
+      const changed = await placeBlock(world, position, stateId, mode)
+      return changed ? `Changed the block at ${position.x}, ${position.y}, ${position.z}` : 'Could not set the block'
     }
   })
 
@@ -119,6 +149,7 @@ export const server = function (serv: Server, { version }: Options) {
     info: 'set a block action',
     usage: '/setblockaction <x> <y> <z> <actionId> <actionParam>',
     op: true,
+    tab: ['blockX', 'blockY', 'blockZ', 'number', 'number'],
     parse (str) {
       const results = str.match(/^(-?[0-9]+) (-?[0-9]+) (-?[0-9]+) (-?[0-9]+) (-?[0-9]+)?/)
       if (!results) return false
@@ -130,31 +161,46 @@ export const server = function (serv: Server, { version }: Options) {
     }
   })
 
+  const FILL_LIMIT = 32768
   serv.commands.add({
     base: 'fill',
     op: true,
     info: 'Fills a region with a specific block',
-    usage: '/fill <from> <to> <block>', // todo impl destroy|hollow|keep|outline|replace filter
-    parse (string, ctx) {
-      return string.split(' ')
+    usage: '/fill <x1> <y1> <z1> <x2> <y2> <z2> <block>[property=value,...] [replace [<filter>]|keep|hollow|outline|destroy]',
+    tab: ['blockX', 'blockY', 'blockZ', 'blockX', 'blockY', 'blockZ', 'block', 'fillMode', 'fillFilter'],
+    parse (str) {
+      const args = splitCommandArgs(str)
+      if (args.length < 7) return false
+      return args
     },
-    action ([_sX, _sY, _sZ, _tX, _tY, _tZ, blockArg], ctx) {
-      const [sX, sY, sZ, tX, tY, tZ] = [_sX, _sY, _sZ, _tX, _tY, _tZ].map(x => +x)
-      const block = [] // todo resolve block
+    async action (args, ctx) {
+      const { world, origin } = commandWorld(ctx)
+      const from = parsePosition(args.slice(0, 3), origin)
+      const to = parsePosition(args.slice(3, 6), origin)
+      const { stateId } = parseBlock(args[6]!)
+      const mode = args[7] ?? 'replace'
+      if (!['replace', 'keep', 'hollow', 'outline', 'destroy'].includes(mode)) throw new UserError(`Unknown mode "${mode}" (replace, keep, hollow, outline, destroy)`)
+      const filter = mode === 'replace' && args[8] ? parseBlock(args[8]) : undefined
+      const min = new Vec3(Math.min(from.x, to.x), Math.min(from.y, to.y), Math.min(from.z, to.z))
+      const max = new Vec3(Math.max(from.x, to.x), Math.max(from.y, to.y), Math.max(from.z, to.z))
+      const volume = (max.x - min.x + 1) * (max.y - min.y + 1) * (max.z - min.z + 1)
+      if (volume > FILL_LIMIT) throw new UserError(`Too many blocks in the specified area (maximum ${FILL_LIMIT}, specified ${volume})`)
       let changes = 0
-      for (let x = Math.min(sX, tX); x <= Math.max(sX, tX); x++) {
-        for (let y = Math.min(sY, tY); y <= Math.max(sY, tY); y++) {
-          for (let z = Math.min(sZ, tZ); z <= Math.max(sZ, tZ); z++) {
-            ctx.player!.setBlock(new Vec3(x, y, z), 0)
-            changes++
-            if (changes > 1000) {
-              ctx.player!.chat(`[Fill] Made ${changes} changes`)
-              break
-            }
+      for (let x = min.x; x <= max.x; x++) {
+        for (let y = min.y; y <= max.y; y++) {
+          for (let z = min.z; z <= max.z; z++) {
+            const position = new Vec3(x, y, z)
+            const edge = x === min.x || x === max.x || y === min.y || y === max.y || z === min.z || z === max.z
+            let target = stateId
+            if (!edge && mode === 'hollow') target = 0
+            if (!edge && mode === 'outline') continue
+            if (filter && !blockMatchesArgument(mcData, filter, await world.getBlockStateId(position))) continue
+            if (await placeBlock(world, position, target, mode === 'keep' ? 'keep' : mode === 'destroy' ? 'destroy' : 'replace')) changes++
           }
         }
       }
-    },
+      return changes ? `Successfully filled ${changes} block(s)` : 'No blocks were filled'
+    }
   })
 
   // serv.commands.add({
@@ -172,17 +218,22 @@ export const server = function (serv: Server, { version }: Options) {
 
   serv.commands.add({
     base: 'testforblock',
-    info: '',
+    info: 'test whether a block (and the properties given) is at a position',
     op: true,
-    usage: '/testforblock',
+    usage: '/testforblock <x> <y> <z> <block>[property=value,...]',
     tab: ['blockX', 'blockY', 'blockZ', 'block'],
-    parse (string, ctx) {
-      return string.split(' ')
+    parse (str) {
+      const args = splitCommandArgs(str)
+      if (args.length < 4) return false
+      return args
     },
-    action ([blockX, blockY, blockZ, block, blockStates], ctx) {
-      const pos = new Vec3(+blockX, +blockY, +blockZ) // todo relative eg testforblock ~ ~-1 ~ jukebox
-      const worldBlock = ctx.player!.world.getBlock(pos)
-      return !!worldBlock
+    async action (args, ctx) {
+      const { world, origin } = commandWorld(ctx)
+      const position = parsePosition(args.slice(0, 3), origin)
+      const expected = parseBlock(args[3]!)
+      const actual = await world.getBlockStateId(position)
+      if (postFlatenning ? blockMatchesArgument(mcData, expected, actual) : actual >> 4 === expected.block.id) return 'Successfully found the block'
+      throw new UserError(`The block at ${position.x}, ${position.y}, ${position.z} is not ${args[3]}`)
     }
   })
 }
