@@ -134,9 +134,10 @@ export const server = (serv: Server, options: Options) => {
     const fuel = st.slots[1]
     const input = st.slots[0]
     if (wasLit || (fuel && input)) {
-      let recipe = canCook(st)
-      if (st.burnTime <= 0 && recipe && fuelOf(fuel) > 0) {
-        st.burnTime = st.burnDuration = fuelOf(fuel)
+      const recipe = canCook(st)
+      const fuelTime = st.burnTime <= 0 && recipe ? fuelOf(fuel) : 0
+      if (fuelTime > 0) {
+        st.burnTime = st.burnDuration = recipe?.legacyFastCooking ? Math.floor(fuelTime / 2) : fuelTime
         if (fuel!.name === 'lava_bucket') st.slots[1] = new serv.PrismarineItem(mcData.itemsByName.bucket.id, 1)
         else if (--fuel!.count <= 0) st.slots[1] = null
         syncSlot(st, 1)
