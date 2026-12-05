@@ -9,21 +9,20 @@ async function write (nbtData) {
   return await promisify(zlib.gzip)(data)
 }
 
-export function longArrayToNumber (longArray: number[]) {
-  const [high, low] = longArray
-  return (high << 32) + low
-}
-
+/** NBT long as prismarine-nbt gives it: [high, low] signed int32s (low is read as signed, so it must be unsigned before combining) */
 export function longArrayToNumberBigint (longArray: number[]): bigint {
   const [high, low] = longArray
-  return (BigInt(high) << 32n) + BigInt(low)
+  return BigInt.asIntN(64, (BigInt(high | 0) << 32n) | BigInt(low >>> 0))
 }
 
+export function longArrayToNumber (longArray: number[]) {
+  return Number(longArrayToNumberBigint(longArray))
+}
+
+/** [high, low] signed int32s for an NBT long. An unsigned low (>= 2^31) can't be written and failed saving level.dat for about half of random seeds */
 export const numberToLongArray = (num: bigint | number): [number, number] => {
-  if (typeof num === 'number') num = BigInt(num)
-  const high = Number(num >> 32n)
-  const low = Number(num & 0xFF_FF_FF_FFn)
-  return [high, low]
+  if (typeof num === 'number') num = BigInt(Math.trunc(num))
+  return [Number(BigInt.asIntN(32, num >> 32n)), Number(BigInt.asIntN(32, num))]
 }
 
 export async function writeLevelDat (path: string, value: LevelDatWrite & { time?: number } & { GameRules }, oldLevelRaw?) {
