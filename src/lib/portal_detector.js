@@ -78,7 +78,7 @@ module.exports = (version) => {
   }
 
   async function asyncEvery (array, pred) {
-    return Promise.all(array.map(x => pred(x).then(y => y ? true : Promise.reject(false)))) // eslint-disable-line prefer-promise-reject-errors
+    return Promise.all(array.map(x => pred(x).then(y => y ? true : Promise.reject(false))))
       .then(results => true)
       .catch(x => false)
   }

@@ -209,7 +209,7 @@ export const server = function (serv: Server, settings: Options) {
               }
             })
             .catch(err => {
-              if (err) { // This tricks eslint
+              if (err) {
                 if (ctx.player) ctx.player.chat(username + ' is not a valid player!')
                 else serv.err(username + ' is not a valid player!')
               }
@@ -227,7 +227,7 @@ export const server = function (serv: Server, settings: Options) {
               }
             })
             .catch(err => {
-              if (err) { // This tricks eslint
+              if (err) {
                 if (ctx.player) ctx.player.chat(username + ' is not a valid player!')
                 else serv.err(username + ' is not a valid player!')
               }

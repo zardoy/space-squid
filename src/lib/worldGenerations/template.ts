@@ -188,10 +188,8 @@ export function makeTemplateGenerator(
   options: any,
   userBlockMap?: Record<string, string> | string,
 ) {
-  /* eslint-disable @typescript-eslint/no-require-imports */
   const Chunk = require('prismarine-chunk')(options.version)
   const mcData = require('minecraft-data')(options.version)
-  /* eslint-enable @typescript-eslint/no-require-imports */
 
   // Resolve `[example_name]` shorthand to the full template string.
   templateStr = resolveTemplate(templateStr)

@@ -84,7 +84,6 @@ const getResultingRecipe = (mcData: IndexedData, slots: Array<Item | null>, grid
   let currentShape = splitEvery(gridRows, inputSlotsItems as Array<number | undefined | null>)
   // todo rewrite with candidates search
   if (currentShape.length > 1) {
-    // eslint-disable-next-line @typescript-eslint/no-for-in-array
     for (const slotX in currentShape[0]) {
       if (currentShape[0][slotX] !== undefined) {
         for (const [otherY] of Array.from({ length: gridRows }).entries()) {
@@ -98,7 +97,6 @@ const getResultingRecipe = (mcData: IndexedData, slots: Array<Item | null>, grid
   currentShape = currentShape.map(arr => arr.filter(x => x !== undefined)).filter(x => x.length !== 0)
 
   // todo rewrite
-  // eslint-disable-next-line @typescript-eslint/require-array-sort-compare
   const slotsIngredients = [...inputSlotsItems].sort().filter(item => item !== undefined)
   type Result = RecipeItem | undefined
   let shapelessResult: Result
