@@ -19,8 +19,10 @@ export interface CookingRecipe {
   ingredients: string[]
   result: string
   count: number
-  /** ticks in a plain furnace (blast furnace / smoker take half) */
+  /** cooking time in ticks, as given by the recipe */
   time: number
+  /** This fast recipe already includes the 2x speedup in its cooking time. */
+  legacyFastCooking?: boolean
   experience: number
 }
 
@@ -135,7 +137,8 @@ export class GameData {
           const ing = (v: any): string[] => typeof v === 'string' ? [v.startsWith('#') ? v : strip(v)] : Array.isArray(v) ? v.flatMap(ing) : v?.item ? [strip(v.item)] : v?.tag ? ['#' + v.tag] : []
           const result = typeof r.result === 'string' ? r.result : r.result?.id ?? r.result?.item
           if (!result) continue
-          out.push({ kind, ingredients: ing(r.ingredient), result: strip(result), count: r.result?.count ?? 1, time: r.cookingtime ?? (kind === 'campfire_cooking' ? 600 : kind === 'smelting' ? 200 : 100), experience: r.experience ?? 0 })
+          const legacyFastCooking = dir === 'recipes' && (kind === 'blasting' || kind === 'smoking')
+          out.push({ kind, ingredients: ing(r.ingredient), result: strip(result), count: r.result?.count ?? 1, time: r.cookingtime ?? (kind === 'campfire_cooking' ? 600 : kind === 'smelting' ? 200 : 100), experience: r.experience ?? 0, legacyFastCooking })
         }
       }
       if (out.length) return cache(out)
@@ -143,8 +146,8 @@ export class GameData {
     for (const [ingredients, result, experience] of BUILTIN_SMELTING) {
       out.push({ kind: 'smelting', ingredients, result, count: 1, time: 200, experience })
       // blast furnaces cook ores and metal tools, smokers food, both in half the time
-      if (/ingot$|nugget$|^(coal|diamond|emerald|lapis_lazuli|redstone|quartz|netherite_scrap)$/.test(result)) out.push({ kind: 'blasting', ingredients, result, count: 1, time: 100, experience })
-      if (/^cooked_|^baked_potato$|^dried_kelp$/.test(result)) out.push({ kind: 'smoking', ingredients, result, count: 1, time: 100, experience })
+      if (/ingot$|nugget$|^(coal|diamond|emerald|lapis_lazuli|redstone|quartz|netherite_scrap)$/.test(result)) out.push({ kind: 'blasting', ingredients, result, count: 1, time: 100, experience, legacyFastCooking: true })
+      if (/^cooked_|^baked_potato$|^dried_kelp$/.test(result)) out.push({ kind: 'smoking', ingredients, result, count: 1, time: 100, experience, legacyFastCooking: true })
     }
     return cache(out)
   }
@@ -158,7 +161,8 @@ export function fuelTicks (name: string): number {
   if (name === 'blaze_rod') return 2400
   if (name === 'coal' || name === 'charcoal') return 1600
   if (name === 'bamboo' || name === 'scaffolding') return 50
-  if (name === 'stick' || name === 'bowl' || /_sapling$|_button$|^wooden_(sword|pickaxe|axe|shovel|hoe)$/.test(name)) return /_button$/.test(name) && !/^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_button$/.test(name) ? 0 : 100
+  if (/^wooden_(sword|pickaxe|axe|shovel|hoe)$/.test(name)) return 200
+  if (name === 'stick' || name === 'bowl' || /_sapling$|_button$/.test(name)) return /_button$/.test(name) && !/^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_button$/.test(name) ? 0 : 100
   if (/_slab$/.test(name)) return /^(oak|spruce|birch|jungle|acacia|dark_oak|mangrove|cherry|pale_oak|bamboo|crimson|warped)_slab$/.test(name) ? 150 : 0
   if (/_(sign|hanging_sign|door|boat|chest_boat)$/.test(name)) return /^(iron|copper|[a-z]+_copper)_/.test(name) ? 0 : 200
   if (/_wool$|_carpet$/.test(name)) return 67
