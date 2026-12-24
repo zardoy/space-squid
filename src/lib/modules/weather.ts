@@ -15,6 +15,7 @@ export const server = function (serv: Server) {
       return { condition }
     },
     action ({ condition }) {
+      serv.raining = condition === 'rain'
       if (condition === 'rain') {
         serv._writeAll('game_state_change', { reason: 2, gameMode: 0 })
       } else if (condition === 'clear') {
@@ -24,4 +25,5 @@ export const server = function (serv: Server) {
   })
 }
 declare global {
+  interface Server { raining?: boolean }
 }

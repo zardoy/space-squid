@@ -202,7 +202,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         // todo need to fix entity data?
         player._client.write('block_change', {
           location: placedPosition,
-          type: block.type,
+          type: serv.supportFeature('theFlattening') ? block.stateId : block.type,
           metadata: block.metadata
         })
       })
