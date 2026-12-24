@@ -457,6 +457,7 @@ export const server: ServerModule = async function (serv, options) {
   serv.savePlayersSingleplayer = async () => {
     if (!worldFolder) return
     const savedData = await serv.players[0].save()
+    if (!savedData) return
     // if we ever support level.dat saving this function needs to be changed i guess
     const levelDatContent = await fs.promises.readFile(worldFolder + '/level.dat')
     const { parsed } = await nbt.parse(levelDatContent)
@@ -625,6 +626,8 @@ export const player = function (player: Player, serv: Server, settings: Options)
   })
 
   player.save = async () => {
+    // still joining: it would save an empty inventory over the real one
+    if (!player.inventoryLoaded) return
     return await playerDat.save(player, settings.worldFolder || undefined, serv.supportFeature('attributeSnakeCase'), serv.supportFeature('theFlattening'), settings.useInMemoryStorage ?? true)
   }
 

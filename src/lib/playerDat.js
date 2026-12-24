@@ -46,10 +46,12 @@ async function read (uuid, getSpawnPoint, worldFolder, useInMemoryStorage) {
     return await newPlayerData()
   }
 
+  await saving.get(uuid)?.catch(() => {})
   try {
-    const playerDataFile = await promises.readFile(`${worldFolder}/playerdata/${uuid}.dat`)
+    const data = await readFile(uuid, worldFolder)
+    if (!data) return newPlayerData()
     /** @type {any} */
-    const playerData = (await nbtParse(playerDataFile)).value
+    const playerData = data.value
     return {
       player: {
         health: playerData.Health.value,
@@ -76,18 +78,47 @@ async function read (uuid, getSpawnPoint, worldFolder, useInMemoryStorage) {
       new: false
     }
   } catch (e) {
+    console.warn(`The saved data of player ${uuid} cannot be used:`, e)
     return newPlayerData()
   }
 }
 
-function playerInventoryToNBT (playerInventory, theFlattening) {
+/** the save of a player that is running, so that two never write the same file */
+const saving = new Map()
+
+/** the parsed file of a player, or the previous one when it is damaged (a save that was cut off); undefined when there is none */
+async function readFile (uuid, worldFolder) {
+  for (const suffix of ['.dat', '.dat_old']) {
+    const file = `${worldFolder}/playerdata/${uuid}${suffix}`
+    let content
+    try {
+      content = await promises.readFile(file)
+    } catch (e) {
+      continue
+    }
+    try {
+      return await nbtParse(content)
+    } catch (e) {
+      console.warn(`${file} is damaged:`, e)
+    }
+  }
+}
+
+/** one of the two files is complete at any moment */
+async function writeFile (uuid, worldFolder, data) {
+  const content = await gzip(writeUncompressed(data))
+  for (const suffix of ['.dat_old', '.dat']) await promises.writeFile(`${worldFolder}/playerdata/${uuid}${suffix}`, content)
+}
+
+function playerInventoryToNBT (player, theFlattening) {
   const nbtInventory = []
-  playerInventory.slots.forEach(item => {
+  const slots = player.slotsToSave?.() ?? player.inventory.slots
+  slots.forEach((item, slot) => {
     if (item) {
       const nbtItem = {
         Slot: {
           type: 'byte',
-          value: toNBT(item.slot)
+          value: toNBT(slot)
         },
         id: {
           type: 'string',
@@ -134,7 +165,21 @@ function dimensionOf (player) {
   return `flyingsquid:${w.worldName}`
 }
 
-async function save (player, worldFolder, snakeCase, theFlattening, useInMemoryStorage) {
+async function save (player, ...args) {
+  const previous = saving.get(player.uuid)
+  const current = (async () => {
+    await previous?.catch(() => {})
+    return saveNow(player, ...args)
+  })()
+  saving.set(player.uuid, current)
+  try {
+    return await current
+  } finally {
+    if (saving.get(player.uuid) === current) saving.delete(player.uuid)
+  }
+}
+
+async function saveNow (player, worldFolder, snakeCase, theFlattening, useInMemoryStorage) {
   if (worldFolder === undefined) {
     if (useInMemoryStorage) {
       const playerData = {
@@ -152,7 +197,7 @@ async function save (player, worldFolder, snakeCase, theFlattening, useInMemoryS
           flying: player.flying ?? 0,
           ...(player.bedSpawn ? { bedSpawn: player.bedSpawn.clone() } : {})
         },
-        inventory: playerInventoryToNBT(player.inventory, theFlattening),
+        inventory: playerInventoryToNBT(player, theFlattening),
         enderItems: player.enderChestToNbt?.() ?? []
       }
       inMemoryStorage.set(player.uuid, playerData)
@@ -161,9 +206,8 @@ async function save (player, worldFolder, snakeCase, theFlattening, useInMemoryS
   }
 
   try {
-    const playerDataFile = await promises.readFile(`${worldFolder}/playerdata/${player.uuid}.dat`)
     /** @type {any} */
-    const newUncompressedData = await nbtParse(playerDataFile)
+    const newUncompressedData = await readFile(player.uuid, worldFolder)
 
     // todo remove this block of code
     newUncompressedData.value.Health.value = player.health
@@ -175,7 +219,7 @@ async function save (player, worldFolder, snakeCase, theFlattening, useInMemoryS
     newUncompressedData.value.Pos.value.value = [player.position.x, player.position.y, player.position.z]
     newUncompressedData.value.Rotation.value.value = [player.yaw, player.pitch]
     newUncompressedData.value.OnGround.value = Number(player.onGround)
-    newUncompressedData.value.Inventory.value.value = playerInventoryToNBT(player.inventory, theFlattening)
+    newUncompressedData.value.Inventory.value.value = playerInventoryToNBT(player, theFlattening)
     const ender = player.enderChestToNbt?.() ?? []
     newUncompressedData.value.EnderItems = ender.length ? { type: 'list', value: { type: 'compound', value: ender } } : { type: 'list', value: { type: 'end', value: [] } }
     newUncompressedData.value.abilities.value.flying.value = player.flying ?? 0
@@ -188,21 +232,19 @@ async function save (player, worldFolder, snakeCase, theFlattening, useInMemoryS
       delete newUncompressedData.value.SpawnX; delete newUncompressedData.value.SpawnY; delete newUncompressedData.value.SpawnZ; delete newUncompressedData.value.SpawnDimension
     }
 
-    const newDataCompressed = await gzip(writeUncompressed(newUncompressedData))
-    await promises.writeFile(`${worldFolder}/playerdata/${player.uuid}.dat`, newDataCompressed)
+    await writeFile(player.uuid, worldFolder, newUncompressedData)
 
     return newUncompressedData
   } catch (e) {
     /** @type {any} */
     const newUncompressedData = getNewPlayerData(player, snakeCase, theFlattening)
 
-    const newDataCompressed = await gzip(writeUncompressed(newUncompressedData))
     try {
       await promises.mkdir(`${worldFolder}/playerdata/`, { recursive: true })
     } catch (err) {
       // todo fix browserfs behavior instead
     }
-    await promises.writeFile(`${worldFolder}/playerdata/${player.uuid}.dat`, newDataCompressed)
+    await writeFile(player.uuid, worldFolder, newUncompressedData)
 
     return newUncompressedData
   }
@@ -542,7 +584,7 @@ const getNewPlayerData = (player, snakeCase, theFlattening) => {
         type: 'list',
         value: {
           type: 'compound',
-          value: playerInventoryToNBT(player.inventory, theFlattening)
+          value: playerInventoryToNBT(player, theFlattening)
         }
       },
       foodTickTimer: {
