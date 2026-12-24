@@ -55,6 +55,7 @@ declare global {
     _client: Client
   }
   interface Options {
+    registerContent?: (registry: IndexedData) => void
     version: string
     /**
      * @deprecated will be reworked in the future

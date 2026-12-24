@@ -70,6 +70,7 @@ class MCServer extends EventEmitter {
     const mcData = MinecraftData(options.version)
     server.mcData = mcData
     if (mcData === null) throw new Error(`Version ${options.version} is not supported as it doesn't have the data.`)
+    options.registerContent?.(mcData)
     const _version = mcData.version
     if (!supportedVersions.some(v => v.includes(_version.majorVersion!))) {
       console.warn(`Version ${_version.minecraftVersion} might not be supported.`)
