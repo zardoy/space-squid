@@ -1,3 +1,4 @@
+import { sameComponents } from '../itemComponents'
 import { Vec3 } from 'vec3'
 import PrismarineItem, { type Item } from 'prismarine-item'
 import PrismarineWindows, { type Window } from 'prismarine-windows'
@@ -51,7 +52,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         windowId: player.windowId,
         stateId: 1,
         items: window.slots.map(item => Item.toNotch(item)),
-        carriedItem: { present: false }
+        carriedItem: Item.toNotch(null!)
       })
     }
     sendItems()
@@ -69,7 +70,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         windowId: 0,
         stateId: 1,
         items: player.inventory.slots.map(item => Item.toNotch(item)),
-        carriedItem: { present: false }
+        carriedItem: Item.toNotch(null!)
       })
       options.onClose?.(window)
     }
@@ -205,30 +206,14 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       }
 
       case 4: {
-        if (clickInfo.slot === -999) {
-          // Click with nothing outside window. Do nothing.
-        } else {
-          // I'd love to implement this, but dropped entities are not finished.
-          if (clickInfo.mouseButton === 0) {
-            // Drop one item at slot
-            // Inventory handles removing one
-
-            const heldItem = player.inventory.slots[36 + player.heldItemSlot]
-            if (heldItem) {
-              serv.spawnObject(2, player.world, player.position, {
-                velocity: new Vec3(0, 0, 0),
-                itemId: heldItem.type,
-                itemDamage: heldItem.metadata,
-                pickupTime: 500,
-                deathTime: 60 * 5 * 100
-              })
-            }
-          } else {
-            // Drop full stack at slot
-            // Inventory handles removing the whole stack
-            return
-          }
-        }
+        if (player.lockInventory || player.customWindow || player.inventory.selectedItem) return
+        const { slot, mouseButton } = clickInfo
+        const item = player.inventory.slots[slot]
+        if (!item || slot < player.inventory.inventoryStart || slot >= player.inventory.inventoryEnd || ![0, 1].includes(mouseButton)) return
+        serv.spawnObject(serv.mcData.entitiesByName[serv.mcData.version['<']('1.11') ? 'Item' : 'item'].id, player.world, player.position.clone(), {
+          item, itemId: item.type, itemDamage: item.metadata, itemCount: mouseButton === 0 ? 1 : item.count,
+          pickupTime: 500, deathTime: 300000
+        })
         break
       }
 
@@ -284,7 +269,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         windowId: 0,
         stateId: 1,
         items: player.inventory.slots.map(item => Item.toNotch(item)),
-        carriedItem: { present: false }
+        carriedItem: Item.toNotch(null!)
       })
       return
     }
@@ -364,35 +349,32 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   })
 
   player.collect = (collectEntity) => {
-    // Add it to a stack already in the player's inventory if possible
-    for (let slot = 0; slot < player.inventory.slots.length; slot++) {
-      const item = player.inventory.slots[slot]
-      if (item && (item.type === collectEntity.itemId) && (item.count < item.stackSize)) {
-        item.count += 1
-        player.inventory.updateSlot(slot, item)
-        collectEntity._writeOthersNearby('collect', {
-          collectedEntityId: collectEntity.id,
-          collectorEntityId: player.id
-        })
-        player.playSoundAtSelf('random.pop')
-        collectEntity.destroy()
-        return
+    const stack = collectEntity.droppedItem ?? new Item(collectEntity.itemId, collectEntity.itemCount ?? 1, collectEntity.itemDamage)
+    const inv = player.inventory
+    let remaining = stack.count
+    const changes: [number, Item][] = []
+    for (const merge of [true, false]) {
+      for (let slot = inv.inventoryStart; remaining && slot < inv.inventoryEnd; slot++) {
+        const current = inv.slots[slot]
+        if (!!current !== merge) continue
+        if (current && (!Item.equal(current, stack, false) ||
+            !sameComponents(current, stack))) continue
+        const count = current?.count ?? 0
+        const add = Math.min(stack.stackSize - count, remaining)
+        if (add <= 0) continue
+        const next = Item.fromNotch(Item.toNotch(stack))!
+        next.count = count + add
+        changes.push([slot, next])
+        remaining -= add
       }
     }
-
-    // If we couldn't add it to a already existing stack, put it in a new stack if the inventory has room
-    const emptySlot = player.inventory.firstEmptyInventorySlot()
-    if (emptySlot) {
-      collectEntity._writeOthersNearby('collect', {
-        collectedEntityId: collectEntity.id,
-        collectorEntityId: player.id
-      })
-      player.playSoundAtSelf('random.pop')
-
-      const newItem = new Item(collectEntity.itemId, 1, collectEntity.damage)
-      player.inventory.updateSlot(emptySlot, newItem)
-      collectEntity.destroy()
-    }
+    if (remaining) return
+    collectEntity._writeOthersNearby('collect', {
+      collectedEntityId: collectEntity.id, collectorEntityId: player.id, pickupItemCount: stack.count
+    })
+    collectEntity.destroy()
+    for (const [slot, item] of changes) inv.updateSlot(slot, item)
+    player.playSoundAtSelf('random.pop')
   }
 }
 

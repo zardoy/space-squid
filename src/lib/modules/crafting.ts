@@ -35,7 +35,7 @@ export const server = (serv: Server, { version }: Options) => {
           windowId: player.windowId,
           stateId: 1,
           items: window.slots.map(item => Item.toNotch(item)),
-          carriedItem: { present: false }
+          carriedItem: Item.toNotch(null!)
         })
       }
       sendItems()

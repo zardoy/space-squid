@@ -11,7 +11,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   player._client.on('block_dig', ({ location, status, face, sequence }) => {
     if (status === 3 || status === 4) {
       const heldItem = player.inventory.slots[36 + player.heldItemSlot]
-      if (!heldItem || heldItem.type === -1) return
+      if (player.lockInventory || !heldItem || heldItem.type === -1) return
 
       const count = (status === 4) ? 1 : heldItem.count
 
@@ -27,10 +27,10 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         blockDropDeath: 60 * 5 * 1000
       }, async (data) => {
         const currentItem = player.inventory.slots[36 + player.heldItemSlot]
-        if (currentItem && currentItem.count > 0) {
-          dropBlock(data)
+        if (currentItem === heldItem && currentItem.count >= count) {
+          dropBlock(data, heldItem)
           currentItem.count -= count
-          if (currentItem.count === 0) player.inventory.slots[36 + player.heldItemSlot] = null
+          player.inventory.updateSlot(36 + player.heldItemSlot, currentItem.count ? currentItem : null!)
         }
       })
     } else if (status === 5) {
@@ -204,7 +204,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         } catch (e) {
         }
         const silkTouch = enchants?.map(enchant => enchant.name).includes('silk_touch')
-        const blockDrops = mcData.blockLoot[currentlyDugBlock.name].drops.filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
+        const blockDrops = (mcData.blockLoot?.[currentlyDugBlock.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
         for (const drop of blockDrops) {
           drops.push({
             ...dropBase,
@@ -257,9 +257,10 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     }
   }
 
-  function dropBlock ({ blockDropPosition, blockDropWorld, blockDropVelocity, blockDropId, blockDropDamage, blockDropCount, blockDropPickup, blockDropDeath }) {
+  function dropBlock ({ blockDropPosition, blockDropWorld, blockDropVelocity, blockDropId, blockDropDamage, blockDropCount, blockDropPickup, blockDropDeath }, item?: import('prismarine-item').Item) {
     serv.spawnObject(mcData.entitiesByName[mcData.version['<']('1.11') ? 'Item' : 'item'].id, blockDropWorld, blockDropPosition, {
       velocity: blockDropVelocity,
+      item,
       itemId: blockDropId,
       itemDamage: blockDropDamage,
       itemCount: blockDropCount,

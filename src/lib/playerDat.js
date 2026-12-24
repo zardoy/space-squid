@@ -1,4 +1,5 @@
 //@ts-check
+import { saveCustomData } from './itemComponents'
 
 import { promises } from 'fs'
 import { Vec3 } from 'vec3'
@@ -109,6 +110,7 @@ function playerInventoryToNBT (playerInventory, theFlattening) {
           tag: item.nbt
         })
       }
+      saveCustomData(item, nbtItem)
       nbtInventory.push(nbtItem)
     }
   })

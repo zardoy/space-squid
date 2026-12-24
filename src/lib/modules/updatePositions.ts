@@ -1,3 +1,4 @@
+import { teleportAngles } from '../entityPackets'
 import { Vec3 } from 'vec3'
 
 export const player = function (player: Player) {
@@ -115,7 +116,6 @@ export const player = function (player: Player) {
   }
 }
 
-const degreesToByte = (deg: number) => { let b = Math.floor(((deg % 360) + 360) % 360 * 256 / 360); if (b > 127) b -= 256; return b }
 
 export const entity = function (entity: Entity, serv: Server) {
   entity.sendPosition = async (position, onGround, teleport = false) => {
@@ -155,9 +155,7 @@ export const entity = function (entity: Entity, serv: Server) {
           x: entityPosition.x,
           y: entityPosition.y,
           z: entityPosition.z,
-          // players keep their rotation as protocol bytes, other entities as degrees
-          yaw: entity.type === 'player' ? entity.yaw : degreesToByte(entity.yawDeg ?? entity.yaw ?? 0),
-          pitch: entity.type === 'player' ? entity.pitch : degreesToByte(entity.pitch ?? 0),
+          ...teleportAngles(serv, entity),
           onGround
         })
         entity.knownPosition = position
@@ -201,8 +199,7 @@ export const entity = function (entity: Entity, serv: Server) {
       x: entityPosition.x,
       y: entityPosition.y,
       z: entityPosition.z,
-      yaw: entity.type === 'player' ? entity.yaw : degreesToByte(entity.yawDeg ?? entity.yaw ?? 0),
-      pitch: entity.type === 'player' ? entity.pitch : degreesToByte(entity.pitch ?? 0),
+      ...teleportAngles(serv, entity),
       onGround: !!entity.onGround
     })
     entity.knownPosition = entity.position.clone()

@@ -58,7 +58,7 @@ export const server = function (serv: Server, options: Options) {
     return entity
   }
 
-  serv.spawnObject = (type, world, position, { pitch = 0, yaw = 0, velocity = new Vec3(0, 0, 0), data = 1, itemId, itemDamage = 0, itemCount = 1, pickupTime = undefined, deathTime = undefined }) => {
+  serv.spawnObject = (type, world, position, { pitch = 0, yaw = 0, velocity = new Vec3(0, 0, 0), data = 1, itemId, itemDamage = 0, itemCount = 1, item, pickupTime = undefined, deathTime = undefined }) => {
     const object = serv.initEntity('object', type, world, position)
     object.uuid = UUID.v4()
     // TODO: don't use objectsById, it doesn't exist
@@ -76,34 +76,44 @@ export const server = function (serv: Server, options: Options) {
     object.itemId = itemId
     object.itemDamage = itemDamage
     object.itemCount = itemCount
-    object.metadata = [
-      { key: 0, type: 0, value: 0 },
-      { key: 1, type: 1, value: 300 },
-      { key: 2, type: 5 },
-      { key: 3, type: 7, value: false },
-      { key: 4, type: 7, value: false }
-    ]
-    let key = 5
-    if (mcData.version['>=']('1.10')) {
-      object.metadata.push({ key, type: 7, value: false })
-      ++key
-      if (mcData.version['>=']('1.14')) {
-        object.metadata.push({ key, type: 18, value: 0 })
-        ++key
-      }
+    const Item = serv.PrismarineItem
+    if (itemId !== undefined) {
+      object.droppedItem = item ? Item.fromNotch(Item.toNotch(item))! : new Item(itemId, itemCount, itemDamage)
+      object.droppedItem!.count = itemCount
     }
-    object.metadata.push(
-      {
-        key,
-        type: 6,
-        value: {
-          present: true,
-          itemId,
-          itemCount
+    if (mcData.version['>=']('1.20.5')) {
+      const key = mcData.entitiesByName.item.metadataKeys!.indexOf('item')
+      object.metadata = object.droppedItem ? [{ key, type: 'item_stack', value: Item.toNotch(object.droppedItem) }] : []
+    } else {
+      object.metadata = [
+        { key: 0, type: 0, value: 0 },
+        { key: 1, type: 1, value: 300 },
+        { key: 2, type: 5 },
+        { key: 3, type: 7, value: false },
+        { key: 4, type: 7, value: false }
+      ]
+      let key = 5
+      if (mcData.version['>=']('1.10')) {
+        object.metadata.push({ key, type: 7, value: false })
+        ++key
+        if (mcData.version['>=']('1.14')) {
+          object.metadata.push({ key, type: 18, value: 0 })
+          ++key
         }
       }
-    )
+      object.metadata.push(
+        {
+          key,
+          type: 6,
+          value: {
+            present: true,
+            itemId,
+            itemCount
+          }
+        }
+      )
 
+    }
     object.updateAndSpawn()
     return object
   }
@@ -257,10 +267,12 @@ export const player = function (player: Player, serv: Server, options: Options) 
 
   player.spawnEntity = entity => {
     player._client.write(entity.spawnPacketName, entity.getSpawnPacket())
-    if (serv.supportFeature('entityMetadataSentSeparately')) {
+    if (serv.mcData.version['>=']('1.20.5')) {
+      if (entity.metadata?.length) player._client.write('entity_metadata', { entityId: entity.id, metadata: entity.metadata })
+    } else if (serv.supportFeature('entityMetadataSentSeparately')) {
       entity.sendMetadata(entity.metadata)
     }
-    if (typeof entity.itemId !== 'undefined') {
+    if (typeof entity.itemId !== 'undefined' && serv.mcData.version['<']('1.20.5')) {
       if (serv.supportFeature('theFlattening')) {
         entity.sendMetadata([{
           key: 6,
@@ -329,7 +341,10 @@ export const entity = function (entity: Entity, serv: Server) {
     entity.bornTime = Date.now()
     serv.entities[entity.id] = entity
 
-    if (entity.type === 'player') entity.spawnPacketName = 'named_entity_spawn'
+    if (entity.type === 'player' && serv.mcData.version['>=']('1.20.2')) {
+      entity.spawnPacketName = 'spawn_entity'
+      entity.entityType = serv.mcData.entitiesByName.player.id
+    } else if (entity.type === 'player') entity.spawnPacketName = 'named_entity_spawn'
     else if (entity.type === 'object') entity.spawnPacketName = 'spawn_entity'
     else if (entity.type === 'mob') {
       if (serv.supportFeature('consolidatedEntitySpawnPacket')) entity.spawnPacketName = 'spawn_entity'
@@ -374,11 +389,12 @@ export const entity = function (entity: Entity, serv: Server) {
       x: entityPosition.x,
       y: entityPosition.y,
       z: entityPosition.z,
-      yaw: convToProtocol(entity.yaw),
-      pitch: convToProtocol(entity.pitch),
-      headPitch: convToProtocol(entity.headPitch),
+      yaw: entity.type === 'player' ? entity.yaw : convToProtocol(entity.yaw),
+      pitch: entity.type === 'player' ? entity.pitch : convToProtocol(entity.pitch),
+      headPitch: convToProtocol(entity.headPitch ?? 0),
       currentItem: 0,
-      objectData: entity.data,
+      objectData: entity.data ?? 0,
+      velocity: scaledVelocity,
       velocityX: scaledVelocity.x,
       velocityY: scaledVelocity.y,
       velocityZ: scaledVelocity.z,
@@ -442,7 +458,7 @@ declare global {
     /** @internal */
     "initEntity": <T extends string>(type: T, entityType: any, world: CustomWorld, position: Vec3) => T extends 'player' ? Player : Entity
     /** @internal */
-    "spawnObject": (type: any, world: any, position: Vec3, { pitch, yaw, velocity, data, itemId, itemDamage, itemCount, pickupTime, deathTime }: { pitch?: number | undefined; yaw?: number | undefined; velocity?: any; data?: number | undefined; itemId?: any; itemDamage?: number | undefined; itemCount?: number | undefined; pickupTime?: number; deathTime?: number }) => any
+    "spawnObject": (type: any, world: any, position: Vec3, { pitch, yaw, velocity, data, itemId, itemDamage, itemCount, pickupTime, deathTime }: { pitch?: number | undefined; yaw?: number | undefined; velocity?: any; data?: number | undefined; itemId?: any; itemDamage?: number | undefined; itemCount?: number | undefined; item?: import('prismarine-item').Item; pickupTime?: number; deathTime?: number }) => any
     /** @internal */
     "spawnMob": (type: any, world: any, position: Vec3, { pitch, yaw, headPitch, velocity, metadata }?: { pitch?: number | undefined; yaw?: number | undefined; headPitch?: number | undefined; velocity?: any; metadata?: any[] | undefined }) => any
     /** @internal */
@@ -457,6 +473,7 @@ declare global {
     terminalvelocity: Vec3
     // todo should use nbt instead
     /** If a block drop, what item id */
+    droppedItem?: import('prismarine-item').Item
     itemId?: number
     /** If a block drop, what item damage */
     itemDamage?: number

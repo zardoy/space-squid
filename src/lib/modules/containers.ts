@@ -202,6 +202,7 @@ export const server = (serv: Server, options: Options) => {
       if (!item) continue
       serv.spawnObject(entityId, world, pos.offset(0.5, 0.5, 0.5), {
         velocity: new Vec3(Math.random() * 2 - 1, Math.random() * 2 + 1, Math.random() * 2 - 1),
+        item,
         itemId: item.type,
         itemDamage: item.metadata,
         itemCount: item.count,

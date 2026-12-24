@@ -1,4 +1,4 @@
-import { versionToNumber } from '../../utils'
+import { displayText } from '../entityPackets'
 
 export interface BossBar {
   uuid: string
@@ -48,9 +48,7 @@ export const server = function (serv: Server, options: Options) {
   serv.bossBars = {}
 
   const sendBossBarPacket = (bossBar: BossBar, action: number, players?: any[], additionalData: any = {}) => {
-    const formattedTitle = versionToNumber(options.version) >= versionToNumber('1.13')
-      ? JSON.stringify({ text: bossBar.title })
-      : bossBar.title
+    const formattedTitle = displayText(serv, bossBar.title)
 
     const packet = {
       entityUUID: bossBar.uuid,
@@ -141,11 +139,7 @@ export const server = function (serv: Server, options: Options) {
     const players = serv.players
 
     if (updates.title) {
-      sendBossBarPacket(bossBar, BOSS_BAR_ACTIONS.UPDATE_TITLE, players, {
-        title: versionToNumber(options.version) >= versionToNumber('1.13')
-          ? JSON.stringify({ text: updates.title })
-          : updates.title
-      })
+      sendBossBarPacket(bossBar, BOSS_BAR_ACTIONS.UPDATE_TITLE, players)
     }
 
     if (updates.health !== undefined) {

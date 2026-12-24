@@ -1,4 +1,4 @@
-import { versionToNumber } from '../../utils'
+import { displayText } from '../entityPackets'
 
 export interface ScoreboardLine {
   name: string
@@ -46,9 +46,7 @@ export const server = function (serv: Server, options: Options) {
   }
 
   const sendObjectivePacket = (objective: Objective, action: number, players?: any[]) => {
-    const formattedText = versionToNumber(options.version) >= versionToNumber('1.13')
-      ? JSON.stringify({ text: objective.displayText })
-      : objective.displayText
+    const formattedText = displayText(serv, objective.displayText)
 
     const packet = {
       name: objective.name,
@@ -109,6 +107,13 @@ export const server = function (serv: Server, options: Options) {
         extra: Array.isArray(options.suffix) ? options.suffix : [{ text: options.suffix }]
       }) : JSON.stringify({ text: "" }),
       players: options.players || []
+    }
+
+    if (serv.mcData.version['>=']('1.20.3')) {
+      for (const key of ['name', 'prefix', 'suffix']) {
+        const { text, extra } = JSON.parse(packet[key])
+        packet[key] = displayText(serv, text + (extra ?? []).map(part => part.text ?? '').join(''))
+      }
     }
 
     if (players) {

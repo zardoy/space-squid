@@ -1,3 +1,4 @@
+import { teleportAngles } from '../entityPackets'
 const SYNC_REQUEST_CHANNEL = 'minecraft-web-client:sync-request'
 const SYNC_RESPONSE_CHANNEL = 'minecraft-web-client:sync-response'
 
@@ -122,8 +123,7 @@ export const server = (serv: Server, options: Options) => {
               x: entityPosition.x,
               y: entityPosition.y,
               z: entityPosition.z,
-              yaw: entity.yaw,
-              pitch: entity.pitch,
+              ...teleportAngles(serv, entity),
               onGround: entity.onGround
             })
           }
