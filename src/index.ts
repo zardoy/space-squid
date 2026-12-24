@@ -12,6 +12,7 @@ import MinecraftData from 'minecraft-data'
 import './types' // include Server declarations from all modules
 import './modules'
 import { TimerManager } from './lib/utils/timerManager'
+import { fixBlockMaterials } from './lib/fixBlockData'
 
 // #region RUNTIME PREPARE
 if (typeof process !== 'undefined' && !process.browser && process.platform !== 'browser' && parseInt(process.versions.node.split('.')[0]) < 18) {
@@ -70,6 +71,7 @@ class MCServer extends EventEmitter {
     const mcData = MinecraftData(options.version)
     server.mcData = mcData
     if (mcData === null) throw new Error(`Version ${options.version} is not supported as it doesn't have the data.`)
+    fixBlockMaterials(mcData)
     options.registerContent?.(mcData)
     const _version = mcData.version
     if (!supportedVersions.some(v => v.includes(_version.majorVersion!))) {
