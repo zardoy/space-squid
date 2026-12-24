@@ -281,7 +281,11 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   })
 
   player._client.on('set_creative_slot', ({ slot, item } = {}) => {
-    if (player.gameMode !== 1) return
+    if (player.gameMode !== 1) {
+      // the client already shows the item: show the real one again
+      if (slot >= 0 && slot < player.inventory.slots.length) sendSlot(player.inventory, slot)
+      return
+    }
 
     const newItem = (item as any).blockId === -1 ? null : Item.fromNotch(item)
     if (newItem && serv.blacklistedBlocks?.has(newItem.name)) return
