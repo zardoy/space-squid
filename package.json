@@ -58,7 +58,7 @@
     "prismarine-nbt": "^2.7.0",
     "prismarine-provider-anvil": "github:zardoy/prismarine-provider-anvil#everything",
     "prismarine-windows": "^2.10.0",
-    "prismarine-world": "github:zardoy/prismarine-world#13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb",
+    "prismarine-world": "github:zardoy/prismarine-world#ec743430b8fe4b2240ec4881da05d454ee5c6c20",
     "rambda": "^9.2.0",
     "random-seed": "^0.3.0",
     "range": "^0.0.3",

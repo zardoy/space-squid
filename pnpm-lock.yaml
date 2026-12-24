@@ -69,8 +69,8 @@ importers:
         specifier: ^2.10.0
         version: 2.10.0
       prismarine-world:
-        specifier: github:zardoy/prismarine-world#13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb
-        version: https://codeload.github.com/zardoy/prismarine-world/tar.gz/13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb
+        specifier: github:zardoy/prismarine-world#ec743430b8fe4b2240ec4881da05d454ee5c6c20
+        version: https://codeload.github.com/zardoy/prismarine-world/tar.gz/ec743430b8fe4b2240ec4881da05d454ee5c6c20
       rambda:
         specifier: ^9.2.0
         version: 9.4.2
@@ -2394,8 +2394,8 @@ packages:
     resolution: {integrity: sha512-zqdqPEYCDHzqi6hglJldEO63bOROXpbZeIdxBmoQq7o04Lf81t016LU6stFHo3E+bmp5+xU74eDFdOvzYNABkA==}
     engines: {node: '>=8.0.0'}
 
-  prismarine-world@https://codeload.github.com/zardoy/prismarine-world/tar.gz/13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb:
-    resolution: {tarball: https://codeload.github.com/zardoy/prismarine-world/tar.gz/13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb}
+  prismarine-world@https://codeload.github.com/zardoy/prismarine-world/tar.gz/ec743430b8fe4b2240ec4881da05d454ee5c6c20:
+    resolution: {tarball: https://codeload.github.com/zardoy/prismarine-world/tar.gz/ec743430b8fe4b2240ec4881da05d454ee5c6c20}
     version: 3.6.3
     engines: {node: '>=8.0.0'}
 
@@ -5322,7 +5322,7 @@ snapshots:
     dependencies:
       vec3: 0.1.10
 
-  prismarine-world@https://codeload.github.com/zardoy/prismarine-world/tar.gz/13e097d68c5e7d33abc4cb9d2253bcf34ca2b7bb:
+  prismarine-world@https://codeload.github.com/zardoy/prismarine-world/tar.gz/ec743430b8fe4b2240ec4881da05d454ee5c6c20:
     dependencies:
       vec3: 0.1.10
 
