@@ -133,6 +133,8 @@ export const server = (serv: Server, options: Options) => {
       slotCount,
       title: ref.title,
       windowSlots,
+      // no boxes in boxes
+      rules: { canPlace: (_slot, item) => ref.kind !== 'shulker_box' || kindOf(item.name) !== 'shulker_box' },
       onSlotClick: (slot, _old, newItem) => {
         if (slot >= ref.size || applyingRemote) return
         writeSlot(slot, newItem)

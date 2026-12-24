@@ -227,14 +227,12 @@ export const server = (serv: Server, options: Options) => {
       inventoryType: inventoryType as any,
       title: { translate: `container.${st.blockName}` },
       windowSlots,
+      rules: {
+        canPlace: (slot, item) => slot === 0 || (slot === 1 && (fuelOf(item) > 0 || item.name === 'bucket')),
+        quickMoveTo: item => [...recipesFor(st.kind)?.has(item.type) ? [0] : [], ...fuelOf(item) > 0 ? [1] : []]
+      },
       onSlotClick: (slot, oldItem, newItem) => {
         if (slot > 2 || st.syncing) return
-        const revert = () => {
-          st.slots[slot] = oldItem
-          syncSlot(st, slot)
-        }
-        if (slot === 2 && newItem && (!oldItem || newItem.count > oldItem.count || newItem.type !== oldItem.type)) return revert() // the output is take-only
-        if (slot === 1 && newItem && !fuelOf(newItem) && newItem.name !== 'bucket') return revert()
         st.slots[slot] = newItem
         st.dirty = true
         if (slot === 2 && oldItem && (!newItem || newItem.count < oldItem.count)) {

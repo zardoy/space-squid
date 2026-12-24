@@ -186,7 +186,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       const dropBase = {
         blockDropPosition: location.offset(0.5, 0.5, 0.5),
         blockDropWorld: player.world,
-        blockDropDamage: currentlyDugBlock.metadata,
+        // since 1.13 the metadata is the block state, items do not have it
+        blockDropDamage: serv.supportFeature('theFlattening') ? 0 : currentlyDugBlock.metadata,
         blockDropPickup: 500,
         blockDropDeath: 60 * 5 * 1000
       }
@@ -205,7 +206,16 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         }
         const silkTouch = enchants?.map(enchant => enchant.name).includes('silk_touch')
         const blockDrops = (mcData.blockLoot?.[currentlyDugBlock.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
+        // the listed chances only count the entries of a table: leaves would give everything every time
+        const leaves = /_leaves$/.test(currentlyDugBlock.name)
+        const keep = (item: string) => {
+          if (!leaves) return true
+          if (silkTouch || heldItem?.name === 'shears') return /_leaves$/.test(item)
+          if (/_leaves$/.test(item)) return false
+          return Math.random() < (item === 'stick' ? 0.02 : item === 'apple' ? 0.005 : item === 'jungle_sapling' ? 0.025 : 0.05)
+        }
         for (const drop of blockDrops) {
+          if (!keep(drop.item)) continue
           drops.push({
             ...dropBase,
             blockDropVelocity: blockDropVelocity,

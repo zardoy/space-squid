@@ -252,6 +252,7 @@ export const player = async function (player: Player, serv: Server, settings: Op
       }
     })
     player.loadEnderChest?.(playerData.enderItems ?? [])
+    player.inventoryLoaded = true
     // a new player of a survival world starts with a stack of ender pearls in the first hotbar slot (`startingPearls`: count, false = none)
     const pearls = settings.startingPearls ?? 16
     if (playerData.new && player.gameMode === 0 && pearls && !player.isFake && mcData.itemsByName.ender_pearl) {
@@ -270,7 +271,7 @@ export const player = async function (player: Player, serv: Server, settings: Op
     // const dimensionCodec = serv.mcData.loginPacket.dimensionCodec
 
     // 1.20.2+: dimension, level name and game mode of the world the player is in (a player saved in the nether joins the nether)
-    const worldState = (serv.mcData.loginPacket as any).worldState
+    const worldState = (serv.mcData.loginPacket as any)?.worldState
       ? serv.worldState(player.world ?? serv.overworld, player.gameMode, player.prevGameMode)
       : undefined
 

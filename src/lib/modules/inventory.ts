@@ -1,7 +1,15 @@
-import { sameComponents } from '../itemComponents'
 import { Vec3 } from 'vec3'
-import PrismarineItem, { type Item } from 'prismarine-item'
+import { type Item } from 'prismarine-item'
 import PrismarineWindows, { type Window } from 'prismarine-windows'
+import { clickWindow, hotbarFirst, insertItem, returnItems, sameItem, updateCraftingResult, withCount, type ClickContext, type WindowRules } from '../windowClicks'
+
+interface OpenWindow {
+  window: CustomWindow
+  rules: WindowRules
+  /** the lower part of the window is the inventory of the player (not in menus that fill it themselves) */
+  hasPlayerInventory: boolean
+  onClose?: (window: Window) => void
+}
 
 export const player = function (player: Player, serv: Server, { version }: Options) {
   const windows = PrismarineWindows(version)
@@ -10,6 +18,87 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   player.heldItemSlot = 0
   // player.heldItem = new Item(256, 1)
   player.inventory = windows.createWindow(1, 'minecraft:inventory', 'inv', 36)
+  const notch = (item: Item | null | undefined) => Item.toNotch(item ?? null!)
+
+  let opened: OpenWindow | undefined
+  /** a change is being copied between the open window and the inventory */
+  let mirroring = false
+  /** a click is being handled: its changes are sent together when it is done */
+  let clicking = false
+
+  const dropItem = (item: Item) => {
+    const yaw = player.yaw * 2 * Math.PI / 256
+    const pitch = player.pitch * 2 * Math.PI / 256
+    const speed = 8
+    serv.spawnObject(serv.mcData.entitiesByName[serv.mcData.version['<']('1.11') ? 'Item' : 'item'].id, player.world, player.position.offset(0, 1.3, 0), {
+      velocity: new Vec3(-Math.sin(yaw) * Math.cos(pitch) * speed, -Math.sin(pitch) * speed + 2, Math.cos(yaw) * Math.cos(pitch) * speed),
+      item,
+      itemId: item.type,
+      itemDamage: item.metadata,
+      itemCount: item.count,
+      pickupTime: 2000,
+      deathTime: 300_000
+    })
+  }
+
+  const contextOf = (open?: OpenWindow): ClickContext => ({
+    window: open?.window ?? player.inventory,
+    rules: open?.rules ?? { crafting: { start: 1, width: 2 } },
+    registry: serv.mcData,
+    Item: Item as any,
+    isPlayerInventory: !open,
+    creative: player.gameMode === 1,
+    drop: open && !open.hasPlayerInventory ? () => {} : dropItem
+  })
+
+  const sendWindow = (window: Window) => {
+    player.writePacket('window_items', {
+      windowId: window === player.inventory ? 0 : player.windowId,
+      stateId: 1,
+      items: window.slots.map(notch),
+      carriedItem: notch(window.selectedItem)
+    })
+    // before 1.17.1 the packet has no held item
+    if (!serv.supportFeature('stateIdUsed')) player.writePacket('set_slot', { windowId: -1, slot: -1, item: notch(window.selectedItem) } as any)
+  }
+  const sendSlot = (window: Window, slot: number) => {
+    player.writePacket('set_slot', { windowId: window === player.inventory ? 0 : player.windowId, stateId: 1, slot, item: notch(window.slots[slot]) } as any)
+  }
+
+  /** the open window is gone: what lies in its crafting grid and on the cursor goes back to the player */
+  const finishWindow = () => {
+    if (!opened) return
+    const closed = opened
+    if (closed.hasPlayerInventory && !player.lockInventory) returnItems(contextOf(closed))
+    opened = undefined
+    player.windowType = ''
+    player.windowPos = undefined
+    player.customWindow = undefined
+    sendWindow(player.inventory)
+    closed.onClose?.(closed.window)
+  }
+
+  /** what to save: the inventory with the items of the crafting grid and the cursor put into free slots */
+  player.slotsToSave = () => {
+    const { inventory } = player
+    const copy: any = {
+      slots: inventory.slots.map((item, slot) => slot < 5 ? null : item),
+      inventoryStart: inventory.inventoryStart,
+      inventoryEnd: inventory.inventoryEnd,
+      updateSlot (slot: number, item: Item | null) {
+        if (item) item.slot = slot
+        this.slots[slot] = item
+      }
+    }
+    const loose = [inventory.selectedItem, ...inventory.slots.slice(1, 5)]
+    if (opened?.hasPlayerInventory) {
+      const { window, rules } = opened
+      loose.push(window.selectedItem)
+      if (rules.crafting) loose.push(...window.slots.slice(rules.crafting.start, rules.crafting.start + rules.crafting.width ** 2))
+    }
+    for (const item of loose) if (item) insertItem(copy, item, hotbarFirst(copy))
+    return copy.slots
+  }
 
   player.openCustomWindow = (options: OpenCustomWindowOptions) => {
     const windowInfo = windows.windows[options.inventoryType]
@@ -18,6 +107,9 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       throw new Error(`Invalid inventory type: ${options.inventoryType}`)
     }
     const craftSlot = windowInfo?.craft
+
+    if (opened) finishWindow()
+    else if (!player.lockInventory) returnItems(contextOf())
 
     const window = windows.createWindow(1, windowInfo ? windowInfo.type : options.inventoryType, options.title as string, options.slotCount) as CustomWindow
     // todo fix in prismarine-windows
@@ -30,13 +122,15 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     }
     for (let i = window.inventoryStart; i < window.inventoryEnd; i++) {
       if (!options.noPlayerInventory) {
-        window.slots[i] = player.inventory.slots[i - window.inventoryStart + player.inventory.inventoryStart]
+        const item = player.inventory.slots[i - window.inventoryStart + player.inventory.inventoryStart]
+        window.slots[i] = item ? withCount(item, item.count) : null
+        if (window.slots[i]) window.slots[i]!.slot = i
       } else {
         window.slots[i] = options.windowSlots[i] ?? null
       }
     }
 
-    if (player.windowId === undefined) { player.windowId = 1 } else { player.windowId = player.windowId + 1 }
+    player.windowId = (player.windowId ?? 0) % 100 + 1
     player.writePacket('open_window', {
       windowId: player.windowId,
       inventoryType: window.type as any,
@@ -46,57 +140,29 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       useProvidedTitle: true,
     })
 
-    const sendItems = () => {
-      // Sending container content
-      player.writePacket('window_items', {
-        windowId: player.windowId,
-        stateId: 1,
-        items: window.slots.map(item => Item.toNotch(item)),
-        carriedItem: Item.toNotch(null!)
-      })
-    }
-    sendItems()
-
-    const updateSlotBackInInventory = (slot: number, item: Item | null) => {
-      if (slot < window.inventoryStart || slot > window.inventoryEnd || player.lockInventory || options.noPlayerInventory) return
-      player.inventory.updateSlot(slot - window.inventoryStart + player.inventory.inventoryStart, item!)
-    }
-
-    let closed = false
-    const onWindowClosed = () => {
-      if (closed) return
-      closed = true
-      player.writePacket('window_items', {
-        windowId: 0,
-        stateId: 1,
-        items: player.inventory.slots.map(item => Item.toNotch(item)),
-        carriedItem: Item.toNotch(null!)
-      })
-      options.onClose?.(window)
-    }
-
-    const listener = ({ windowId }: { windowId: number } | { windowId: any }): void => {
-      if (windowId !== player.windowId) return
-      onWindowClosed()
-      unlisten()
-    }
-    const unlisten = player.onPacket('close_window', listener)
-
-    //@ts-ignore
-    window.on('updateSlot', (oldSlot: number, oldItem: Item | null, newItem: Item | null) => {
-      updateSlotBackInInventory(oldSlot, oldItem)
-
-      options.onSlotClick?.(oldSlot, oldItem, newItem, closeWindow)
-    })
+    const open: OpenWindow = { window, rules: options.rules ?? {}, hasPlayerInventory: !options.noPlayerInventory, onClose: options.onClose }
+    opened = open
+    player.customWindow = window
+    sendWindow(window)
 
     const closeWindow = () => {
-      player.writePacket('close_window', {
-        windowId: player.windowId,
-      })
-      onWindowClosed()
+      if (opened !== open) return
+      player.writePacket('close_window', { windowId: player.windowId })
+      finishWindow()
     }
     window.close = closeWindow
-    player.customWindow = window as any
+
+    //@ts-ignore
+    window.on('updateSlot', (slot: number, oldItem: Item | null, newItem: Item | null) => {
+      if (mirroring) return
+      if (opened === open && open.hasPlayerInventory && !player.lockInventory && slot >= window.inventoryStart && slot < window.inventoryEnd) {
+        mirroring = true
+        try {
+          player.inventory.updateSlot(slot - window.inventoryStart + player.inventory.inventoryStart, newItem ? withCount(newItem, newItem.count)! : null!)
+        } finally { mirroring = false }
+      }
+      options.onSlotClick?.(slot, oldItem, newItem, closeWindow)
+    })
     return window
   }
 
@@ -156,172 +222,87 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     }
   })
 
-  // Dynamic window ID feature (closing window)
-  player._client.on('close_window', function (clickInfo) {
-    // When window is closed we remove data about it from player
-    player.windowType = ''
-    player.windowPos = undefined
-    player.customWindow = undefined
+  player._client.on('close_window', ({ windowId } = {} as any) => {
+    if (opened) {
+      if (windowId === player.windowId) finishWindow()
+    } else if (!player.lockInventory) {
+      clicking = true
+      try { returnItems(contextOf()) } finally { clicking = false }
+      sendWindow(player.inventory)
+    }
+  })
+  // before the player is saved
+  player.on('disconnected', () => {
+    if (opened) finishWindow()
+    else if (!player.lockInventory) returnItems(contextOf())
   })
 
-  player._client.on('window_click', function (clickInfo) {
-    // Do other stuff the inventory doesn't do, eg spawn the dropped item.
-    // I've left in stuff that inventory handles, because the cancelling hooks
-    // might go here (?)
-    switch (clickInfo.mode) {
-      case 0: {
-        if (clickInfo.mouseButton === 0) {
-          // Left mouse click
-          // Inventory deals with this
-        } else {
-          // Right mouse click
-          // Inventory deals with this
-        }
-        break
-      }
-
-      case 1: {
-        if (clickInfo.mouseButton === 0) {
-          // Shift + Left click
-          // Inventory deals with this
-          return
-        } else {
-          // Shift + right click
-          // Inventory deals with this
-          return
-        }
-      }
-
-      case 2: {
-        // button 0 -> 8, indication hotbar switching items
-        // (Nothing to do with held_item_slot)
-        // DANGER! crashes because windows.js hasn't implemented it yet.
-        return
-      }
-
-      case 3: {
-        // Middle click
-        // DANGER! crashes because windows.js hasn't implemented it yet.
-        return
-      }
-
-      case 4: {
-        if (player.lockInventory || player.customWindow || player.inventory.selectedItem) return
-        const { slot, mouseButton } = clickInfo
-        const item = player.inventory.slots[slot]
-        if (!item || slot < player.inventory.inventoryStart || slot >= player.inventory.inventoryEnd || ![0, 1].includes(mouseButton)) return
-        serv.spawnObject(serv.mcData.entitiesByName[serv.mcData.version['<']('1.11') ? 'Item' : 'item'].id, player.world, player.position.clone(), {
-          item, itemId: item.type, itemDamage: item.metadata, itemCount: mouseButton === 0 ? 1 : item.count,
-          pickupTime: 500, deathTime: 300000
-        })
-        break
-      }
-
-      // Inventory does not support dragging yet, so not implementing yet.
-      case 5: {
-        if (clickInfo.slot === -999) {
-          switch (clickInfo.mouseButton) {
-            case 0: {
-              // Start left mouse drag
-              return
-            }
-
-            case 4: {
-              // Start right mouse drag
-              return
-            }
-
-            case 2: {
-              // End left mouse drag
-              return
-            }
-
-            case 6: {
-              // End right mouse drag
-              return
-            }
-          }
-        } else {
-          switch (clickInfo.mouseButton) {
-            case 1: {
-              // Add slot for left mouse drag
-              return
-            }
-
-            case 5: {
-              // Add slot for right mouse drag
-              return
-            }
-          }
-        }
-        break
-      }
-
-      // Inventory does not support double click yet, so not implementing yet.
-      case 6: {
-        // Double click
-        return
-      }
-    }
-
-    if (!player.customWindow && player.lockInventory) {
-      player._client.write('window_items', {
-        windowId: 0,
-        stateId: 1,
-        items: player.inventory.slots.map(item => Item.toNotch(item)),
-        carriedItem: Item.toNotch(null!)
-      })
+  player._client.on('window_click', (packet) => {
+    const { slot, mouseButton, mode } = packet
+    const { changedSlots, cursorItem } = packet as any
+    if (packet.windowId !== (opened ? player.windowId : 0)) return
+    const clicked = opened
+    const context = contextOf(clicked)
+    const { window } = context
+    if (!clicked && player.lockInventory) {
+      sendWindow(window)
       return
     }
 
-    const window = (player.customWindow || player.inventory)
-    const formAcceptClickData = (index) => {
-      return {
-        ...clickInfo,
-        "windowId": window.id,
-        "slot": index,
-        "item": window.slots[index],
-      }
-    }
+    // what the client shows after its own prediction of the click
+    const shown: Array<Item | null | undefined> = [...window.slots]
+    const read = (item: any): Item | null | undefined => { try { return Item.fromNotch(item) } catch { return undefined } }
+    for (const { location, item } of changedSlots ?? []) shown[location] = read(item)
+    const shownCursor = read(cursorItem)
 
-    // Let the inventory know of the click.
-    // It's important to let it know of the click later, because it destroys
-    // information we need about the inventory.
+    clicking = true
     try {
-      window.acceptClick(formAcceptClickData(clickInfo.slot), player.gameMode)
+      clickWindow(context, { slot, mouseButton, mode })
     } catch (err) {
       serv.emit('error', err)
+    } finally {
+      clicking = false
+    }
+    if (opened !== clicked) return
+
+    if (serv.supportFeature('transactionPacketExists')) player.writePacket('transaction', { windowId: packet.windowId, action: (packet as any).action, accepted: true } as any)
+    // a drag is several packets: the last one does something
+    if (mode === 5 && (mouseButton & 3) !== 2) return
+    const equal = (a: Item | null | undefined, b: Item | null | undefined) => a && b ? a.count === b.count && sameItem(a, b) : a === (b ?? null)
+    // clients do not tell what they predicted for drags and double clicks
+    if (!changedSlots || mode === 5 || mode === 6 || !equal(shownCursor, window.selectedItem)) {
+      sendWindow(window)
+      return
+    }
+    for (let i = 0; i < window.slots.length; i++) {
+      // clients wait for the crafting result after every click
+      if ((i === 0 && context.rules.crafting) || !equal(shown[i], window.slots[i])) sendSlot(window, i)
     }
   })
 
   player._client.on('set_creative_slot', ({ slot, item } = {}) => {
     if (player.gameMode !== 1) return
 
-    const window = player.customWindow || player.inventory
-    if (item.blockId === -1) {
-      window.updateSlot(slot, null!)
+    const newItem = (item as any).blockId === -1 ? null : Item.fromNotch(item)
+    if (newItem && serv.blacklistedBlocks?.has(newItem.name)) return
+    if (slot < 0) {
+      if (newItem) dropItem(newItem)
       return
     }
-
-    const newItem = Item.fromNotch(item)
-    if (newItem) {
-      if (serv.blacklistedBlocks && serv.blacklistedBlocks.has(newItem.name)) {
-        return
-      }
-    }
-    window.updateSlot(slot, newItem!)
+    if (slot === 0 || slot >= player.inventory.slots.length) return
+    player.inventory.updateSlot(slot, newItem!)
+    if (slot < 5) updateCraftingResult(contextOf())
   })
 
   //@ts-ignore
   player.inventory.on('updateSlot', function (slot, oldItem, newItem) {
-    if (player.customWindow) return
     const equipments = {
       5: 4,
       6: 3,
       7: 2,
       8: 1
     }
-    equipments[player.heldItemSlot] = 0
+    equipments[36 + player.heldItemSlot] = 0
     if (equipments[slot] !== undefined) {
       player.setEquipment(equipments[slot], newItem)
       if (serv.supportFeature('allEntityEquipmentInOne')) {
@@ -341,40 +322,34 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       }
     }
 
-    player._client.write('set_slot', {
-      windowId: 0,
-      slot,
-      item: Item.toNotch(newItem)
-    })
+    if (opened?.hasPlayerInventory && !mirroring && slot >= player.inventory.inventoryStart && slot < player.inventory.inventoryEnd) {
+      const { window } = opened
+      const windowSlot = slot - player.inventory.inventoryStart + window.inventoryStart
+      mirroring = true
+      try { window.updateSlot(windowSlot, newItem ? withCount(newItem, newItem.count)! : null!) } finally { mirroring = false }
+      if (!clicking) sendSlot(window, windowSlot)
+    }
+    if (!clicking) sendSlot(player.inventory, slot)
   })
 
   player.collect = (collectEntity) => {
     const stack = collectEntity.droppedItem ?? new Item(collectEntity.itemId, collectEntity.itemCount ?? 1, collectEntity.itemDamage)
-    const inv = player.inventory
-    let remaining = stack.count
-    const changes: [number, Item][] = []
-    for (const merge of [true, false]) {
-      for (let slot = inv.inventoryStart; remaining && slot < inv.inventoryEnd; slot++) {
-        const current = inv.slots[slot]
-        if (!!current !== merge) continue
-        if (current && (!Item.equal(current, stack, false) ||
-            !sameComponents(current, stack))) continue
-        const count = current?.count ?? 0
-        const add = Math.min(stack.stackSize - count, remaining)
-        if (add <= 0) continue
-        const next = Item.fromNotch(Item.toNotch(stack))!
-        next.count = count + add
-        changes.push([slot, next])
-        remaining -= add
-      }
-    }
-    if (remaining) return
+    // on top of the same items first, then into the hotbar, then the rest
+    const left = insertItem(player.inventory, stack, hotbarFirst(player.inventory))
+    const taken = stack.count - (left?.count ?? 0)
+    if (!taken) return
     collectEntity._writeOthersNearby('collect', {
-      collectedEntityId: collectEntity.id, collectorEntityId: player.id, pickupItemCount: stack.count
+      collectedEntityId: collectEntity.id, collectorEntityId: player.id, pickupItemCount: taken
     })
     collectEntity.destroy()
-    for (const [slot, item] of changes) inv.updateSlot(slot, item)
+    if (left) dropRest(collectEntity, left)
     player.playSoundAtSelf('random.pop')
+  }
+  /** what did not fit stays on the ground */
+  const dropRest = (from: Entity, item: Item) => {
+    serv.spawnObject(serv.mcData.entitiesByName[serv.mcData.version['<']('1.11') ? 'Item' : 'item'].id, from.world, from.position.clone(), {
+      item, itemId: item.type, itemDamage: item.metadata, itemCount: item.count, pickupTime: 500, deathTime: 300_000
+    })
   }
 }
 
@@ -476,6 +451,8 @@ interface OpenCustomWindowOptions {
   windowSlots: Record<number, Item>
   resultSlot?: Item
   noPlayerInventory?: boolean
+  /** crafting grid, which items a slot takes, where shift clicks go */
+  rules?: WindowRules
 
   onClose?: (window: Window) => void
   onSlotClick?: (slot: number, oldItem: Item | null, newItem: Item | null, closeWindow: () => void) => void
@@ -489,6 +466,8 @@ declare global {
 
   interface Player {
     lockInventory?: boolean
+    /** @internal the saved items are in the inventory */
+    inventoryLoaded?: boolean
     /** id of the window the player has open (counts up with every window) */
     windowId: number
 
@@ -500,6 +479,8 @@ declare global {
     heldItem: Item
     inventory: Window
     customWindow: CustomWindow | undefined
+    /** @internal */
+    slotsToSave: () => Array<Item | null>
     "collect": (collectEntity: Entity & { itemId: number, damage: number }) => void
 
     openCustomWindow: (options: OpenCustomWindowOptions) => CustomWindow
