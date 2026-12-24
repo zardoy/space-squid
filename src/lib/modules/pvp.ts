@@ -3,6 +3,7 @@ import { Vec3 } from 'vec3'
 import chalk from 'chalk'
 import { weaponDamage } from './mobs'
 import UserError from '../user_error'
+import { mobSound } from '../mobSounds'
 
 const MAX_ATTACK_DISTANCE = 4 // Maximum reach in blocks
 const ATTACK_COOLDOWN_MS = 250 // Minimum time between attacks
@@ -73,10 +74,14 @@ export const player = function (player: Player, serv: Server) {
 export const entity = function (entity: Entity, serv: Server) {
   entity.invincible = false
 
-  entity.takeDamage = ({ sound = 'game.player.hurt', damage = 1, velocity = new Vec3(0, 0, 0), maxVelocity = new Vec3(4, 4, 4), animation = true, source }) => {
+  entity.takeDamage = ({ sound, damage = 1, velocity = new Vec3(0, 0, 0), maxVelocity = new Vec3(4, 4, 4), animation = true, source }) => {
     if (entity.invincible) return
     entity.updateHealth(entity.health - damage)
-    serv.playSound(sound, entity.world, entity.position)
+    // (1.8 has no resource sounds, its clients get the old name)
+    const hitSound = entity.type === 'player' || !entity.name || !serv.supportFeature('playsoundUsesResourceLocation')
+      ? 'game.player.hurt'
+      : mobSound(entity.name, entity.health <= 0 ? 'death' : 'hurt', (serv.mcData as any).soundsByName)
+    serv.playSound(sound ?? hitSound, entity.world, entity.position)
 
     // Track last damage time for anti-cheat movement checks
     if (entity.type === 'player') {
