@@ -1,3 +1,4 @@
+import { wearOf } from './durability'
 import { Block } from 'prismarine-block'
 import { Vec3 } from 'vec3'
 import { Item } from 'prismarine-item'
@@ -258,7 +259,9 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       pitch: 0.8
     })
 
-    if (player.gameMode === 0) {
+    if (wearOf(heldItem.name, 'use')) {
+      player.wearHeldItem('use')
+    } else if (player.gameMode === 0) {
       heldItem.count--
       if (heldItem.count === 0) {
         player.inventory.updateSlot(36 + player.heldItemSlot, null!)

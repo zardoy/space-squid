@@ -42,8 +42,7 @@ export const player = function (player: Player, serv: Server) {
       const critical = !player.onGround && player.gameMode !== 1
       const damage = weaponDamage(player.inventory.slots[36 + player.heldItemSlot]?.name) * (critical ? 1.5 : 1)
       player.behavior('attack', { attackedEntity, velocity, damage }, (o) => {
-        // swords lose one point per hit, other tools two
-        player.damageHeldItem(/sword$/.test(player.inventory.slots[36 + player.heldItemSlot]?.name ?? '') ? 1 : 2)
+        player.wearHeldItem('attack')
         attackedMob.attackedBy?.(player, o.damage ?? damage)
         serv.hurt(attackedMob, o.damage ?? damage, { source: player, from: player.position, knockback: 5 })
       })
@@ -53,7 +52,10 @@ export const player = function (player: Player, serv: Server) {
     player.behavior('attack', {
       attackedEntity,
       velocity
-    }, (o) => o.attackedEntity.takeDamage(o))
+    }, (o) => {
+      player.wearHeldItem('attack')
+      return o.attackedEntity.takeDamage(o)
+    })
   }
 
   player._client.on('use_entity', ({ mouse, target } = {}) => {

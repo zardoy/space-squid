@@ -1,4 +1,4 @@
-import { loadCustomData } from '../itemComponents'
+import { loadComponents } from '../itemComponents'
 /* global BigInt */
 import { Vec3 } from 'vec3'
 
@@ -246,7 +246,7 @@ export const player = async function (player: Player, serv: Server, settings: Op
         else newItem = new Item(theItem.id, (item.Count ?? item.count)?.value ?? 1)
 
         const slot = convertInventorySlotId.fromNBT((item.Slot ?? item.slot).value)
-        player.inventory.updateSlot(slot, loadCustomData(newItem, item))
+        player.inventory.updateSlot(slot, loadComponents(newItem, item))
       } catch (err) {
         console.warn(`Failed to restore inventory slot. Error while restoring item ${itemName} (id in player ${player.username} inventory ${itemValue})`, err)
       }

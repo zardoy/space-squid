@@ -1,4 +1,4 @@
-import { loadCustomData, saveCustomData } from '../itemComponents'
+import { loadComponents, saveComponents } from '../itemComponents'
 import { Vec3 } from 'vec3'
 import type { Item } from 'prismarine-item'
 import { GameData } from './gameData'
@@ -99,7 +99,7 @@ export function createContainerStore (serv: Server, options: Options): Container
 
     itemToNbt (item, slot) {
       const out: any = { Slot: { type: 'byte', value: slot }, id: str(`minecraft:${item.name}`) }
-      if (withComponents) { out.count = int(item.count); saveCustomData(item, out) }
+      if (withComponents) { out.count = int(item.count); saveComponents(item, out) }
       else out.Count = { type: 'byte', value: item.count }
       if (!flat) out.Damage = { type: 'short', value: item.metadata ?? 0 }
       else if (!withComponents && item.nbt && Object.keys((item.nbt as any).value ?? {}).length) out.tag = item.nbt
@@ -114,7 +114,7 @@ export function createContainerStore (serv: Server, options: Options): Container
       if (!flat) return new ItemClass(def.id, count, nbtItem.Damage?.value ?? 0)
       const tag = nbtItem.tag
       if (tag && !tag.name) tag.name = ''
-      if (withComponents) return loadCustomData(new ItemClass(def.id, count), nbtItem)
+      if (withComponents) return loadComponents(new ItemClass(def.id, count), nbtItem)
       return !tag ? new ItemClass(def.id, count) : new ItemClass(def.id, count, 0, tag)
     },
 

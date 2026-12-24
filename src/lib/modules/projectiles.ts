@@ -198,6 +198,7 @@ export const server = function (serv: Server, options: Options) {
     const e = spawn(arrowNames, player.world, eye.plus(dir.scaled(0.5)), dir.scaled(power * 60), player, 0.5)
     if (!e) return
     if (arrowSlot >= 0) takeOne(player, arrowSlot)
+    player.wearHeldItem('use')
     const damage = Math.ceil(2 * power * 3) + (power >= 1 ? 1 : 0)
     launch({
       entity: e, owner: player, gravity: 20, drag: 0.2, maxTicks: 400, radius: 0.15,
