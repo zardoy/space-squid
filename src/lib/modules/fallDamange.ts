@@ -19,6 +19,8 @@ export const server = function (serv: Server) {
   serv.on('tick', async () => {
     for (const [id, entity] of Object.entries(serv.entities)) {
       if (!entity.ready) continue
+      // dropped items, arrows, ... have no health: a fall would only play the hit sound
+      if (entity.type !== 'player' && entity.type !== 'mob') continue
       const isInWaterOrLava = async () => {
         const block = await entity.world.getBlock(entity.position.offset(0, 1, 0))
         return block.name === 'water' || block.name === 'lava'
