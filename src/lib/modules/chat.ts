@@ -1,5 +1,6 @@
 import { versionToNumber } from '../../utils'
 import nbt from 'prismarine-nbt'
+import { chatToNbt } from '../chatNbt'
 
 export const server = function (serv: Server) {
   serv.broadcast = (message, { whitelist = serv.players, blacklist = [], system = false }: any = {}) => {
@@ -162,16 +163,7 @@ export const server = function (serv: Server) {
 
   serv._createChatComponent = (text) => {
     if (serv.supportFeature('chatPacketsUseNbtComponents')) {
-      if (typeof text !== 'string') {
-        if (text.text) text = text.text
-        else {
-          serv.debug?.('Cannot yet convert JSON chat messages to NBT ; re-call in plaintext: ' + JSON.stringify(text))
-          text = JSON.stringify(text)
-        }
-      }
-      const tag = nbt.comp({
-        text: nbt.string(text)
-      })
+      const tag = chatToNbt(text)
       //@ts-ignore
       tag.toNetworkFormat = () => tag
       return tag

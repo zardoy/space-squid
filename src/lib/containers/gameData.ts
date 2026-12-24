@@ -42,6 +42,15 @@ const BUILTIN_SMELTING: Array<[string[], string, number]> = [
   [['gold_helmet', 'gold_chestplate', 'gold_leggings', 'gold_boots', 'golden_sword', 'golden_pickaxe', 'golden_axe', 'golden_shovel', 'golden_hoe'], 'gold_nugget', 0.1]
 ]
 
+const woodItems = (names: string[]) => names.flatMap(name => [`${name}_log`, `${name}_wood`, `stripped_${name}_log`, `stripped_${name}_wood`])
+const OVERWORLD_WOODS = ['oak', 'spruce', 'birch', 'jungle', 'acacia', 'dark_oak', 'mangrove', 'cherry', 'pale_oak', 'poplar']
+/** the item tags of the vanilla cooking recipes: a recipe bundle may come without the tag files, its recipes would match nothing */
+const BUILTIN_ITEM_TAGS: Record<string, string[]> = {
+  logs_that_burn: woodItems(OVERWORLD_WOODS),
+  smelts_to_glass: ['sand', 'red_sand'],
+  leaves: [...OVERWORLD_WOODS.map(name => `${name}_leaves`), 'azalea_leaves', 'flowering_azalea_leaves']
+}
+
 export class GameData {
   readonly registry = new DataRegistry({ jars: [] })
   private loaded = false
@@ -116,7 +125,10 @@ export class GameData {
   }
 
   itemTag (id: string): string[] {
-    try { return this.registry.tag('item', id.replace(/^#/, '')).map(strip) } catch { return [] }
+    const name = id.replace(/^#/, '')
+    let items: string[] = []
+    try { items = this.registry.tag('item', name).map(strip) } catch {}
+    return items.length ? items : BUILTIN_ITEM_TAGS[strip(name)] ?? []
   }
 
   /** all cooking recipes (datapack ones, else the built-in vanilla list) */
