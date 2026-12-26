@@ -174,6 +174,9 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   const mcData = serv.mcData
   const blocks = mcData.blocks
 
+  /** the last click on a block, and if the block took it */
+  let blockClick: { time: number, taken: Promise<boolean> } | undefined
+
   let lastPlace = 0
   player._client.on('block_place', async ({ direction, location, cursorY, hand = 0 }: {
     hand: number
@@ -189,15 +192,23 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     if (hand !== 0) return // todo-low implement offhand
     if (Date.now() - lastPlace < 15) return
     lastPlace = Date.now()
+    let clickTaken!: (taken: boolean) => void
+    blockClick = { time: lastPlace, taken: new Promise(resolve => { clickTaken = resolve }) }
+    // a chunk that fails to load must not leave the next item use waiting
+    const interact = async (block: any) => {
+      let taken = false
+      try { taken = !player.crouching && await serv.interactWithBlock({ block, player }) } finally { clickTaken(taken) }
+      return taken
+    }
 
     const referencePosition = new Vec3(location.x, location.y, location.z)
-    const block = await player.world.getBlock(referencePosition)
+    const block = await player.world.getBlock(referencePosition).catch((err) => { clickTaken(false); throw err })
     block.position = referencePosition
     //@ts-ignore TODO
     block.direction = direction
     const directionVector = block.boundingBox === 'empty' ? new Vec3(0, 0, 0) : directionToVector[direction]
     const placedPosition = referencePosition.plus(directionVector)
-    if (!player.crouching && (await serv.interactWithBlock({ block, player }))) {
+    if (await interact(block)) {
       // cancel optimistic placement
       void player.world.getBlock(placedPosition).then((block) => {
         // todo need to fix entity data?
@@ -288,6 +299,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       player.yaw = toByte(rotation.x)
       player.pitch = toByte(rotation.y)
     }
+    // clients can send this right after a click on a block. A chest that was opened with a water bucket in the hand must not get wet
+    if (blockClick && lastItemUse - blockClick.time < 100 && await blockClick.taken) return
 
     const heldItem = player.inventory.slots[hand === 0 ? 36 + player.heldItemSlot : 45]
     if (!heldItem || heldItem.type === -1) return
