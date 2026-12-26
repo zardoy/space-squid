@@ -827,7 +827,10 @@ export const player = function (player: Player, serv: Server, settings: Options)
     player.sendingChunksAbortController = new AbortController()
     player.sendNearbyChunks(Math.min(player.view, settings['max-view-distance'] ?? player.view), true, player.sendingChunksAbortController.signal)
       .then(() => { player.sendingChunks = false })
-      .catch((err) => setTimeout(() => { throw err }))
+      .catch((err) => {
+        // the server was closed meanwhile
+        if (!serv.abortSignal.aborted) setTimeout(() => { throw err })
+      })
   }
 
   player.sendSpawnPosition = () => {
