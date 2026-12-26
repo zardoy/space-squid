@@ -348,6 +348,8 @@ export const player = async function (player: Player, serv: Server, settings: Op
   player.setGameMode = (gameMode) => {
     if (gameMode !== player.gameMode) player.prevGameMode = player.gameMode
     player.gameMode = gameMode
+    // the client stops flying without telling: a player who flew in creative never took fall damage in survival after that
+    if (gameMode === 0 || gameMode === 2) player.flying = 0
     player._client.write('game_state_change', {
       reason: 3,
       gameMode: player.gameMode

@@ -94,3 +94,14 @@ test('a second teleport before the client answered the first one counts', async 
   await client.move(from.offset(-8, 0, 0))
   expect(player.position).toEqual(from.offset(-8, 0, 0))
 })
+
+test('a player who flew in creative takes fall damage again in survival', async () => {
+  serv = await createTestServer({ version: '1.21.4', gameMode: 1 })
+  const client = await serv.join(), { player } = client
+  await client.send('abilities', { flags: 2 })
+  expect(player.flying).toBeTruthy()
+  player.setGameMode(0)
+  const ground = player.position.clone()
+  for (const y of [5, 10, 5, 0]) { await client.move(ground.offset(0, y, 0), y === 0); await serv.runTicks(2) }
+  expect(player.health).toBe(13)
+})
