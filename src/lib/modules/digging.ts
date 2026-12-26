@@ -208,7 +208,9 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         const blockDrops = (mcData.blockLoot?.[currentlyDugBlock.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
         // the listed chances only count the entries of a table: leaves would give everything every time
         const leaves = /_leaves$/.test(currentlyDugBlock.name)
+        const flint = Math.random() < 0.1
         const keep = (item: string) => {
+          if (currentlyDugBlock.name === 'gravel' && !silkTouch) return (item === 'flint') === flint
           if (!leaves) return true
           if (silkTouch || heldItem?.name === 'shears') return /_leaves$/.test(item)
           if (/_leaves$/.test(item)) return false
@@ -219,7 +221,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
           drops.push({
             ...dropBase,
             blockDropVelocity: blockDropVelocity,
-            blockDropId: mcData.itemsByName[drop.item].id
+            blockDropId: mcData.itemsByName[drop.item].id,
+            blockDropCount: drop.item === currentlyDugBlock.name ? 1 : dropCount(currentlyDugBlock.name)
           })
         }
       }
@@ -301,6 +304,16 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       if (data.dropBlock) dropBlock(data)
     }, cancelDig)
   }
+}
+
+/** How many items a block gives without silk touch, from the vanilla loot tables. Those of minecraft-data are wrong for everything random, and for slabs they are those of the double one. */
+const DROP_COUNTS: Record<string, [least: number, most: number]> = {
+  clay: [4, 4], snow_block: [4, 4], bookshelf: [3, 3], ender_chest: [8, 8], campfire: [2, 2], redstone_ore: [4, 5], lapis_ore: [4, 9], copper_ore: [2, 5], nether_gold_ore: [2, 6],
+  glowstone: [2, 4], sea_lantern: [2, 3], melon: [3, 7]
+}
+function dropCount (block: string) {
+  const [least, most] = DROP_COUNTS[block.replace(/^(deepslate|lit)_/, '')] ?? [1, 1]
+  return least + Math.floor(Math.random() * (most - least + 1))
 }
 
 const directionToVector = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)]
