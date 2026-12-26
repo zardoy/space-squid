@@ -300,12 +300,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
 
   //@ts-ignore
   player.inventory.on('updateSlot', function (slot, oldItem, newItem) {
-    const equipments = {
-      5: 4,
-      6: 3,
-      7: 2,
-      8: 1
-    }
+    // equipment slots: main hand 0, then the off hand (1.9+), boots, leggings, chestplate, helmet
+    const equipments = serv.supportFeature('doesntHaveOffHandSlot') ? { 8: 1, 7: 2, 6: 3, 5: 4 } : { 45: 1, 8: 2, 7: 3, 6: 4, 5: 5 }
     equipments[36 + player.heldItemSlot] = 0
     if (equipments[slot] !== undefined) {
       player.setEquipment(equipments[slot], newItem)
