@@ -17,6 +17,8 @@ const state = (name: string) => serv.mcData.blocksByName[name].defaultState!
 const set = (pos: Vec3, name: string) => serv.setBlock(serv.overworld, pos, state(name))
 /** without waiting for anything */
 const nameAt = (pos: Vec3) => serv.mcData.blocksByStateId[serv.overworld.getLoadedColumnAt(pos)!.getBlockStateId(new Vec3(pos.x & 15, pos.y, pos.z & 15))].name
+/** a yes or no: a failure would print the whole chunk */
+const loaded = (pos: Vec3) => !!serv.overworld.getLoadedColumnAt(pos)
 const lying = () => Object.values<any>(serv.entities).filter(e => e.droppedItem).map(e => e.droppedItem)
 const shown = (items: readonly any[]) => items.filter(i => i).map(i => `${i.count} ${i.name}`).sort()
 
@@ -56,13 +58,28 @@ test('a block can be read right after setBlock', async () => {
 test('setBlock in a chunk that is not loaded loads it first', async () => {
   await start()
   const far = new Vec3(1000, 80, -1000)
-  expect(serv.overworld.getLoadedColumnAt(far)).toBeUndefined()
+  expect(loaded(far)).toBe(false)
   const done = set(far, 'gold_block')
-  expect(serv.overworld.getLoadedColumnAt(far)).toBeUndefined()
+  expect(loaded(far)).toBe(false)
   await done
   expect(nameAt(far)).toBe('gold_block')
   // the rest of the chunk is there too
   expect(Array.from({ length: 100 }, (_, y) => nameAt(new Vec3(1001, y, -999)))).toContain('grass_block')
+})
+
+test('a change at the border does not load the chunk next to it', async () => {
+  await start()
+  const edge = new Vec3(1007, 80, -1000), next = edge.offset(1, 0, 0)
+  await set(edge, 'gold_block')
+  await serv.runTicks(5)
+  expect(loaded(next)).toBe(false)
+  // and updates still reach blocks over the border when it is loaded
+  await set(next, 'redstone_wire')
+  const seen: string[] = []
+  serv.onBlockUpdate('gold_block', async (_world: any, block: any) => { seen.push(`${block.position}`); return false })
+  await set(next, 'stone')
+  await serv.runTicks(5)
+  expect(seen).toEqual([`${edge}`])
 })
 
 test('listeners of blockUpdate that set the next block: a chain of any length, one after the other', async () => {

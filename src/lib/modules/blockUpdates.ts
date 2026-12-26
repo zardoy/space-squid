@@ -130,6 +130,8 @@ export const server = (serv: Server, { version }: Options) => {
         const hash = pos + ',' + fromTick + ',' + tick + ',' + forceNotify
         updateSet.delete(hash)
 
+        // the neighbour of a changed block: it does not load its chunk, nobody would unload it again
+        if (!world.getLoadedColumnAt(pos)) continue
         const block = await world.getBlock(pos)
         block.position = pos
 
