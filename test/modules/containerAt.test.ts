@@ -10,7 +10,7 @@ const put = (pos: Vec3, name: string, props: Record<string, any> = {}) => {
   const base = (serv.PrismarineBlock as any).fromStateId(serv.mcData.blocksByName[name].defaultState, 0).getProperties()
   return serv.setBlock(serv.overworld, pos, (serv.PrismarineBlock as any).fromProperties(name, { ...base, ...props }, 0).stateId)
 }
-const shown = (items: any[]) => items.flatMap((i, slot) => i ? [`${slot}: ${i.count} ${i.name}`] : [])
+const shown = (items: readonly any[]) => items.flatMap((i, slot) => i ? [`${slot}: ${i.count} ${i.name}`] : [])
 
 test('items are moved in and out of a chest while a player looks into it', async () => {
   serv = await createTestServer({ version: '1.21.4' })
@@ -34,6 +34,14 @@ test('items are moved in and out of a chest while a player looks into it', async
   expect((client.player as any).customWindow?.selectedItem ?? null).toBe(null)
   expect(shown(chest.items())).toEqual([])
   await client.closeWindow()
+
+  const before = chest.items()
+  expect(chest.items()).toBe(before)
+  chest.set(0, item('dirt', 2))
+  expect(chest.items()).not.toBe(before)
+  expect(chest.valid()).toBe(true)
+  await client.dig(at)
+  expect(chest.valid()).toBe(false)
 })
 
 test('both halves of a double chest are one container', async () => {

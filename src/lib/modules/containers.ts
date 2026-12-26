@@ -43,7 +43,10 @@ export interface ContainerAccess {
   kind: string
   parts: Vec3[]
   size: number
-  items: () => Array<Item | null>
+  /** false when the container was broken or its chunk was unloaded: what is written then is lost */
+  valid: () => boolean
+  /** the slots now; the same array as before when nothing changed. Do not write into it */
+  items: () => ReadonlyArray<Item | null>
   /** no shulker boxes in shulker boxes */
   accepts: (item: Item) => boolean
   /** writes a slot; players that look into the container see it */
@@ -218,11 +221,20 @@ export const server = (serv: Server, options: Options) => {
       await store.unpackLoot(world, p, ref.partSize)
       entities.push(await store.entityAt(world, p, ref.blockName))
     }
+    // every write makes a new list of items
+    let lists: any[] | undefined, items: Array<Item | null> = []
     return {
       kind: ref.kind,
       parts: ref.parts,
       size: ref.size,
-      items: () => entities.flatMap(entity => store.readSlots(entity, ref.partSize)),
+      valid: () => entities.every((entity, i) => entity && world.getLoadedColumnAt(ref.parts[i])?.blockEntities?.[store.keyOf(ref.parts[i])] === entity),
+      items () {
+        if (!lists || entities.some((entity, i) => entity.Items !== lists![i])) {
+          lists = entities.map(entity => entity.Items)
+          items = entities.flatMap(entity => store.readSlots(entity, ref.partSize))
+        }
+        return items
+      },
       accepts: item => ref.kind !== 'shulker_box' || kindOf(item.name) !== 'shulker_box',
       set (slot, item) {
         const part = Math.floor(slot / ref.partSize)
@@ -372,7 +384,7 @@ declare global {
     openContainer: (player: Player, world: any, pos: Vec3) => Promise<boolean>
     /**
      * The container block at `pos` for code that moves items, such as a pipe: chest (both halves of a double one), barrel, shulker box, hopper, dispenser, dropper.
-     * Nothing when there is none. Ask again every time: the block can be gone or have become a double chest.
+     * Nothing when there is none. Ask again after a while, or when it is not `valid` any more: a chest can become a double one.
      */
     containerAt: (world: any, pos: Vec3) => Promise<ContainerAccess | undefined>
     /** @internal */
