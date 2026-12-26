@@ -3,7 +3,7 @@ import path from 'path'
 import chalk from 'chalk'
 
 const timeStarted = Math.floor(Date.now() / 1000).toString()
-const isInNode = typeof process !== 'undefined' && !process.browser && process.platform !== 'browser' && !globalThis.__hot_reload
+const isInNode = typeof process !== 'undefined' && !process.browser && process.platform !== 'browser' && !globalThis.__hot_reload && !(globalThis as any).__flyingSquidNoConsole
 
 const _servers: Server[] = []
 
