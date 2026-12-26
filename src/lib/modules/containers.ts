@@ -265,14 +265,16 @@ export const server = (serv: Server, options: Options) => {
 
   store.dropStacks = dropStacks
 
-  /** the container block at `pos` is gone: its items fall out (not in creative), the entity is removed, the other half of a double chest becomes single */
-  async function containerBroken (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean) {
+  /** the container block at `pos` is gone: its items fall out (not in creative) or go to `collect`, the entity is removed, the other half of a double chest becomes single */
+  async function containerBroken (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean, collect?: Item[]) {
     const kind = kindOf(blockName)
     if (!kind || kind === 'ender_chest') return
     const size = SIZES[kind]
     const entity = await store.entityAt(world, pos)
     if (entity) {
-      if (drop) dropStacks(world, pos, await store.itemsOf(world, pos, size))
+      const items = drop ? await store.itemsOf(world, pos, size) : []
+      if (collect) collect.push(...items.filter((item): item is Item => !!item))
+      else dropStacks(world, pos, items)
       await store.removeEntity(world, pos)
     }
     const partner = chestPartner(props, pos)
@@ -388,7 +390,7 @@ declare global {
      */
     containerAt: (world: any, pos: Vec3) => Promise<ContainerAccess | undefined>
     /** @internal */
-    containerBroken: (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean) => Promise<void>
+    containerBroken: (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean, collect?: Item[]) => Promise<void>
   }
   interface Player {
     /** the ender chest of the player (27 slots), saved with the player */

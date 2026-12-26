@@ -1,11 +1,12 @@
 import UserError from '../user_error'
 import { blockMatchesArgument, parseBlockArgument } from '../blockArgument'
 import { splitCommandArgs } from '../commandArgs'
+import type { BlockCause } from './blockData'
 
 import { Vec3 } from 'vec3'
 
 export const player = function (player: Player, serv: Server) {
-  player.changeBlock = async (position, stateId, blockData, notify = true) => {
+  player.changeBlock = async (position, stateId, blockData, notify = true, cause = { player }) => {
     if (serv.blacklistedBlocks && serv.blacklistedBlocks.has(serv.mcData.blocks[stateId]?.name)) {
       return
     }
@@ -22,7 +23,7 @@ export const player = function (player: Player, serv: Server) {
         .forEach(p => p.sendBlock(position, stateId/* , blockData */)) // todo
     }
 
-    await player.world.setBlockStateId(position, stateId)
+    await serv.writeBlock(player.world, position, stateId, cause)
     if (blockData) {
       await player.world.setBlockData(position, blockData)
     }
@@ -54,7 +55,7 @@ export const player = function (player: Player, serv: Server) {
       })
     })
 
-  player.setBlock = (position, stateId) => serv.setBlock(player.world, position, stateId)
+  player.setBlock = (position, stateId, cause = { player }) => serv.setBlock(player.world, position, stateId, cause)
 
   player.sendBlockAction = async (position, actionId, actionParam, blockType) => {
     if (!blockType) {
@@ -249,14 +250,14 @@ declare global {
      * this will not change the block for the user himself. It is mainly useful when a user places a block
      * and only needs to send it to other players on the server
      */
-    'changeBlock': (position: Vec3, stateId: number, blockData?: any, notify?: boolean) => Promise<void>
+    'changeBlock': (position: Vec3, stateId: number, blockData?: any, notify?: boolean, cause?: BlockCause) => Promise<void>
     /** change the block at position `position` to `blockType` and `blockData`
      *
      * this will not make any changes on the server's world and only sends it to the user as a "fake" or "local" block
      */
     'sendBlock': (position: Vec3, blockStateId: number) => any
     /** Saves block in world and sends block update to all players of the same world. */
-    'setBlock': (position: Vec3, stateId: number) => any
+    'setBlock': (position: Vec3, stateId: number, cause?: BlockCause) => any
     /** Set the block action at position `position` to `actionId` and `actionParam`.
      *
      * ``blockType`` is only required when the block at the location is a fake block.

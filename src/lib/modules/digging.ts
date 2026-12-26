@@ -1,12 +1,15 @@
 import { Vec3 } from 'vec3'
 import { Block } from 'prismarine-block'
 import { CustomWorld } from './world'
+import { blockDrops } from '../blockDrops'
 
 export const player = function (player: Player, serv: Server, { version }: Options) {
   const mcData = serv.mcData
   function cancelDig ({ position, block }) {
     player.sendBlock(position, block.stateId)
   }
+  /** a protected block stays, with what is in it */
+  const mayDig = (position: Vec3) => serv.isBlockAllowed?.(position, 0, { player, type: 'updateWorld' }) ?? true
 
   player._client.on('block_dig', ({ location, status, face, sequence }) => {
     if (status === 3 || status === 4) {
@@ -70,7 +73,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       if (currentlyDugBlock.type === 0) return
       if (status === 0) {
         if (player.gameMode === 1) {
-          void creativeDigging(pos, block, directionVector)
+          if (mayDig(pos)) void creativeDigging(pos, block, directionVector)
+          else cancelDig({ position: pos, block })
         } else {
           startDigging(pos, sequence)
         }
@@ -164,40 +168,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       blockDropPickup: 500,
       blockDropDeath: 60 * 5 * 1000
     }
-    if (typeof mcData.blockLoot === 'undefined') {
-      drops.push({
-        ...dropBase,
-        blockDropVelocity,
-        blockDropId: serv.supportFeature('theFlattening') ? block.drops?.[0] : block.type
-      })
-    } else {
-      const heldItem = player.inventory.slots[36 + player.heldItemSlot]
-      let enchants: { name: string; lvl: number }[] | undefined
-      try {
-        enchants = heldItem?.enchants
-      } catch (e) {
-      }
-      const silkTouch = enchants?.map(enchant => enchant.name).includes('silk_touch')
-      const blockDrops = (mcData.blockLoot?.[block.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
-      // the listed chances only count the entries of a table: leaves would give everything every time
-      const leaves = /_leaves$/.test(block.name)
-      const flint = Math.random() < 0.1
-      const keep = (item: string) => {
-        if (block.name === 'gravel' && !silkTouch) return (item === 'flint') === flint
-        if (!leaves) return true
-        if (silkTouch || heldItem?.name === 'shears') return /_leaves$/.test(item)
-        if (/_leaves$/.test(item)) return false
-        return Math.random() < (item === 'stick' ? 0.02 : item === 'apple' ? 0.005 : item === 'jungle_sapling' ? 0.025 : 0.05)
-      }
-      for (const drop of blockDrops) {
-        if (!keep(drop.item)) continue
-        drops.push({
-          ...dropBase,
-          blockDropVelocity,
-          blockDropId: mcData.itemsByName[drop.item].id,
-          blockDropCount: drop.item === block.name ? 1 : dropCount(block.name)
-        })
-      }
+    for (const { id, count } of blockDrops(serv, block, player.inventory.slots[36 + player.heldItemSlot])) {
+      drops.push({ ...dropBase, blockDropVelocity, blockDropId: id, blockDropCount: count })
     }
     const { cancelled } = await player.behavior('dug', {
       position: location,
@@ -206,6 +178,8 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       drops,
       directionVector
     }, async (data) => {
+      // its data goes into its item in the same moment as the block goes
+      for (const drop of drops) if (drop.blockDropId !== undefined) drop.item ??= withData(data.position, drop)
       player.changeBlock(data.position, 0, 0)
       // not for blocks that break instantly
       if ((block.hardness ?? 1) > 0) player.wearHeldItem('mine')
@@ -214,7 +188,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         await player.setBlock(data.position.offset(0, 1, 0), 0)
       }
       if (data.dropBlock) {
-        drops.forEach(drop => dropBlock(drop))
+        drops.forEach(drop => dropBlock(drop, drop.item))
       }
       done?.()
     }, cancelDig)
@@ -224,7 +198,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   player.digBlock = async (position, directionVector = new Vec3(0, 0, 0)) => {
     const block = player.world.getLoadedColumnAt(position)?.getBlock(new Vec3(position.x & 15, position.y, position.z & 15))
     if (!block || block.type === 0 || player.gameMode >= 2) return false
-    if (serv.isBlockAllowed && !serv.isBlockAllowed(position, 0, { player, type: 'updateWorld' })) return false
+    if (!mayDig(position)) return false
     return player.gameMode === 1 ? creativeDigging(position, block, directionVector) : breakBlock(position, block, directionVector)
   }
 
@@ -256,7 +230,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         stop = false
       })
     }
-    if (!stop) {
+    if (!stop && mayDig(location)) {
       void breakBlock(location, currentlyDugBlock, directionVector, () => {
         if (!serv.supportFeature('acknowledgePlayerDigging')) return
         player._client.write('acknowledge_player_digging', {
@@ -282,6 +256,12 @@ export const player = function (player: Player, serv: Server, { version }: Optio
         })
       }
     }
+  }
+
+  /** the item of a drop when the block at `position` has put something into it */
+  function withData (position: Vec3, { blockDropId, blockDropCount, blockDropDamage }) {
+    if (!serv.blockData.has(player.world, position)) return
+    return serv.blockData.itemWithData(player.world, position, new serv.PrismarineItem(blockDropId, blockDropCount ?? 1, blockDropDamage))
   }
 
   function dropBlock ({ blockDropPosition, blockDropWorld, blockDropVelocity, blockDropId, blockDropDamage, blockDropCount, blockDropPickup, blockDropDeath }, item?: import('prismarine-item').Item) {
@@ -323,16 +303,6 @@ export const player = function (player: Player, serv: Server, { version }: Optio
   }
 }
 
-/** How many items a block gives without silk touch, from the vanilla loot tables. Those of minecraft-data are wrong for everything random, and for slabs they are those of the double one. */
-const DROP_COUNTS: Record<string, [least: number, most: number]> = {
-  clay: [4, 4], snow_block: [4, 4], bookshelf: [3, 3], ender_chest: [8, 8], campfire: [2, 2], redstone_ore: [4, 5], lapis_ore: [4, 9], copper_ore: [2, 5], nether_gold_ore: [2, 6],
-  glowstone: [2, 4], sea_lantern: [2, 3], melon: [3, 7]
-}
-function dropCount (block: string) {
-  const [least, most] = DROP_COUNTS[block.replace(/^(deepslate|lit)_/, '')] ?? [1, 1]
-  return least + Math.floor(Math.random() * (most - least + 1))
-}
-
 const directionToVector = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0, -1), new Vec3(0, 0, 1), new Vec3(-1, 0, 0), new Vec3(1, 0, 0)]
 declare global {
   interface Player {
@@ -372,6 +342,7 @@ declare global {
         position: Vec3
         block: Block
         dropBlock: boolean
+        /** `item` when it is more than an id and a count, for example a tank with what is in it */
         drops: any[]
         directionVector: Vec3
       }

@@ -2,6 +2,9 @@ import { wearOf } from './durability'
 import { Block } from 'prismarine-block'
 import { Vec3 } from 'vec3'
 import { Item } from 'prismarine-item'
+import type { IndexedBlock } from 'minecraft-data'
+import { withCount } from '../windowClicks'
+import type { CustomWorld } from './world'
 
 const materialToSound = {
   undefined: 'stone',
@@ -35,6 +38,28 @@ export const server = (serv: Server, { version }: Options) => {
   serv.placeItem = (data) => {
     const handler = itemPlaceHandlers.get(data.item.type)
     return handler ? handler(data) : (serv.supportFeature('theFlattening') ? {} : { id: data.item.type, data: data.item.metadata })
+  }
+
+  serv.blockFromItem = async ({ item, player, world, direction, angle, placedPosition, half = direction === 0 ? 'top' : 'bottom', directionVector = directionToVector[direction], referencePosition = placedPosition.minus(directionVector) }) => {
+    const { id, data } = await serv.placeItem({
+      item,
+      angle,
+      direction,
+      player,
+      referencePosition,
+      placedPosition,
+      directionVector,
+      properties: {
+        rotation: Math.floor(angle / 22.5 + 0.5) & 0xF,
+        axis: directionToAxis[direction],
+        facing: directionToFacing[Math.floor(angle / 90 + 0.5) & 0x3],
+        half,
+        waterlogged: (await world.getBlock(placedPosition)).type === mcData.blocksByName.water.id
+      }
+    }) ?? {}
+    const block = mcData.blocks[id]
+    if (!block || serv.blacklistedBlocks?.has(block.name)) return
+    return { block, stateId: serv.supportFeature('theFlattening') ? block.minStateId! + data : id << 4 | data }
   }
 
   /**
@@ -171,9 +196,6 @@ export const server = (serv: Server, { version }: Options) => {
 }
 
 export const player = function (player: Player, serv: Server, { version }: Options) {
-  const mcData = serv.mcData
-  const blocks = mcData.blocks
-
   /** the last click on a block, and if the block took it */
   let blockClick: { time: number, taken: Promise<boolean> } | undefined
 
@@ -236,40 +258,23 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     if (direction === 0) half = 'top'
     else if (direction === 1) half = 'bottom'
 
-    const { id, data } = await serv.placeItem({
-      item: heldItem,
-      angle,
-      direction,
-      player,
-      referencePosition,
-      placedPosition,
-      directionVector,
-      properties: {
-        rotation: Math.floor(angle / 22.5 + 0.5) & 0xF,
-        axis: directionToAxis[direction],
-        facing: directionToFacing[Math.floor(angle / 90 + 0.5) & 0x3],
-        half,
-        waterlogged: (await player.world.getBlock(placedPosition)).type === mcData.blocksByName.water.id
-      }
-    }) ?? {}
+    const placed = await serv.blockFromItem({ item: heldItem, player, world: player.world, direction, angle, half, directionVector, referencePosition, placedPosition })
+    if (!placed) return
+    const { block: newBlock, stateId } = placed
 
-    if (!blocks[id]) return
-
-    if (serv.blacklistedBlocks && serv.blacklistedBlocks.has(blocks[id].name)) {
+    if (serv.isBlockAllowed && !serv.isBlockAllowed(placedPosition, newBlock.id, { player, type: 'placeBlock' })) {
       return
     }
 
-    if (serv.isBlockAllowed && !serv.isBlockAllowed(placedPosition, id, { player, type: 'placeBlock' })) {
-      return
-    }
+    player.emit('blockPlaced', newBlock)
 
-    player.emit('blockPlaced', blocks[id])
-
-    const sound = 'dig.' + soundGroupOf(blocks[id])
+    const sound = 'dig.' + soundGroupOf(newBlock)
     serv.playSound(sound, player.world, placedPosition.offset(0.5, 0.5, 0.5), {
       pitch: 0.8
     })
 
+    // the block can take something out of its item, also from the last one
+    const item = withCount(heldItem, 1)!
     if (wearOf(heldItem.name, 'use')) {
       player.wearHeldItem('use')
     } else if (player.gameMode === 0) {
@@ -281,8 +286,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       }
     }
 
-    const stateId = serv.supportFeature('theFlattening') ? (blocks[id].minStateId + data) : (id << 4 | data)
-    player.setBlock(placedPosition, stateId)
+    player.setBlock(placedPosition, stateId, { player, item })
   })
 
   let lastItemUse = 0
@@ -324,6 +328,8 @@ declare global {
     setBlockDataProperties: (baseData: any, states: any, properties: any) => number
     /** @internal */
     'placeItem': (data: any) => any
+    /** @internal the block an item becomes at a place, nothing when it is none or not allowed */
+    'blockFromItem': (data: { item: Item, player: Player, world: CustomWorld, placedPosition: Vec3, direction: number, angle: number, half?: string, directionVector?: Vec3, referencePosition?: Vec3 }) => Promise<{ block: IndexedBlock, stateId: number } | undefined>
     /** Register a handler that will be called when an item of type `name` is called to place a block.
      *
      * The argument given to the handler is an object containing the held item that triggered the event, the direction (face) on which the player clicked, the angle of the player around the placed block. It should return an object containing the id and data of the block to place.

@@ -23,6 +23,7 @@ import { generateSpiralMatrix } from '../../utils'
 import { longArrayToNumber, numberToLongArray, writeLevelDat } from '../../levelDat'
 import { getRenamedData } from '../../blockRenames'
 import { parseWorldSeed, seedFromLevelDat } from 'minecraft-worldgen/dist/rng/random'
+import type { BlockCause } from './blockData'
 
 const fsStat = promisify(fs.stat)
 const fsMkdir = promisify(fs.mkdir)
@@ -288,6 +289,7 @@ export const server: ServerModule = async function (serv, options) {
     world.worldName = spec.name
     world.blockEntityData = {}
     world.portals = []
+    serv.blockData.watch(world)
     serv.worlds[spec.name] = world
     serv.worldSpecs[spec.name] = { ...spec, environment, generator: genName }
     saveWorldSpecs()
@@ -362,6 +364,7 @@ export const server: ServerModule = async function (serv, options) {
 
   serv.overworld.blockEntityData = {}
   serv.overworld.portals = []
+  serv.blockData.watch(serv.overworld)
 
   serv.pregenWorld = (world, size = 3) => {
     const promises: Promise<Chunk>[] = []
@@ -373,11 +376,35 @@ export const server: ServerModule = async function (serv, options) {
     return Promise.all(promises)
   }
 
-  serv.setBlock = async (world, position, stateId) => {
+  /** events of changed blocks. When a listener changes more blocks, theirs come after it: a long chain of them is no deep recursion */
+  const events: Array<() => void> = []
+  let telling = false
+  const tell = (event: () => void) => {
+    events.push(event)
+    if (telling) return
+    telling = true
+    const errors: unknown[] = []
+    for (let next; (next = events.shift());) try { next() } catch (err) { errors.push(err) }
+    telling = false
+    if (errors.length) throw errors[0]
+  }
+  serv.writeBlock = async (world, position, stateId, cause) => {
+    const at = position.floored(), local = new Vec3(at.x & 15, at.y, at.z & 15)
+    // no `await` for a loaded chunk: whoever reads the block next finds the new one
+    const column: any = world.getLoadedColumnAt(at) ?? await world.getColumnAt(at)
+    const before = column.getBlock(local)
+    column.setBlockStateId(local, stateId)
+    const after = column.getBlock(local)
+    world.saveAt(at)
+    serv.blockData.update(world, at, cause)
+    tell(() => (world as any)._emitBlockUpdate(before, after, at))
+  }
+
+  serv.setBlock = async (world, position, stateId, cause) => {
     serv.players
       .filter(p => p.world === world)
       .forEach(player => player.sendBlock(position, stateId))
-    await world.setBlockStateId(position, stateId)
+    await serv.writeBlock(world, position, stateId, cause)
     if (stateId === 0) serv.notifyNeighborsOfStateChange(world, position, serv.tickCount, serv.tickCount, true)
     else serv.updateBlock(world, position, serv.tickCount, serv.tickCount, true)
   }
@@ -738,6 +765,9 @@ export const player = function (player: Player, serv: Server, settings: Options)
       Object.assign(serv.overworld.blockEntityData, column.blockEntities)
       for (const key in column.blockEntities ?? []) {
         const blockEntity = column.blockEntities[key]
+        const [x, y, z] = key.split(',').map(a => parseInt(a))
+        // data of plugins is not for the client
+        if (serv.blockData.has(player.world, { x, y, z })) continue
         const actionPerBlockName = {
           mobspawner: 1,
           control: 2
@@ -752,7 +782,6 @@ export const player = function (player: Player, serv: Server, settings: Options)
               continue
             }
           }
-          const [x, y, z] = key.split(',').map(a => parseInt(a))
           player._client.write('tile_entity_data', {
             location: {
               x,
@@ -978,8 +1007,13 @@ declare global {
     worldState: (world: any, gameMode: number, previousGameMode: number | undefined, dimension?: number) => any
     /** @internal */
     "pregenWorld": (world: CustomWorld, size?: number) => Promise<Chunk[]>
-    /** Saves block in world and sends block update to all players of the same world. */
-    "setBlock": (world: CustomWorld, position: Vec3, stateId: number) => Promise<void>
+    /**
+     * Saves block in world and sends block update to all players of the same world. In a loaded chunk the block can be read right after the call, without waiting for it.
+     * `cause` is for blocks with own data, see `serv.blockData`.
+     */
+    "setBlock": (world: CustomWorld, position: Vec3, stateId: number, cause?: BlockCause) => Promise<void>
+    /** @internal changes the block without telling players */
+    "writeBlock": (world: CustomWorld, position: Vec3, stateId: number, cause?: BlockCause) => Promise<void>
     /** @internal */
     "setBlockType": (world: CustomWorld, position: Vec3, id: number) => Promise<void>
     /** Sends a block action to all players of the same world. */
