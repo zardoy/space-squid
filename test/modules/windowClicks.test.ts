@@ -165,6 +165,16 @@ describe('other clicks', () => {
     t.click(9); t.click(6)
     expect([t.cursor(), t.at(6)]).toEqual(['5 dirt', null])
   })
+  test('an added item is worn in the slot it names', () => {
+    const t = setup()
+    const { itemsByName } = t.registry as any
+    t.ctx.registry = { ...t.registry, itemsByName: { ...itemsByName, clock: { ...itemsByName.clock, equipSlot: 6 } } } as any
+    t.put(9, 'clock')
+    t.click(9, 0, 1)
+    expect([t.at(6), t.at(9)]).toEqual(['1 clock', null])
+    t.click(6); t.click(5)
+    expect([t.cursor(), t.at(5), t.at(6)]).toEqual(['1 clock', null, null])
+  })
   test('chest and furnace', () => {
     const chest = setup('1.21.4', 'minecraft:generic_9x3')
     chest.put(0, 'dirt', 5)

@@ -52,10 +52,13 @@ export function withCount (item: Item, count: number): Item | null {
 const range = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
 
 const ARMOR_SLOTS: Record<number, RegExp> = { 5: /_helmet$|_skull$|_head$|^skull$|^carved_pumpkin$/, 6: /_chestplate$|^elytra$/, 7: /_leggings$/, 8: /_boots$/ }
+/** items added with `registerContent` can name their slot: `equipSlot: 6` is worn on the chest */
+const wornIn = ({ registry }: ClickContext, slot: number, item: Item) => ARMOR_SLOTS[slot].test(item.name) || (registry.itemsByName[item.name] as any)?.equipSlot === slot
 
-const canPlace = ({ window, rules, isPlayerInventory }: ClickContext, slot: number, item: Item) => {
+const canPlace = (ctx: ClickContext, slot: number, item: Item) => {
+  const { window, rules, isPlayerInventory } = ctx
   if (slot === 0 && rules.crafting) return false
-  if (isPlayerInventory && ARMOR_SLOTS[slot]) return ARMOR_SLOTS[slot].test(item.name)
+  if (isPlayerInventory && ARMOR_SLOTS[slot]) return wornIn(ctx, slot, item)
   return slot >= window.inventoryStart || rules.canPlace?.(slot, item) !== false
 }
 const maxStack = (ctx: ClickContext, slot: number, item: Item) => ctx.isPlayerInventory && ARMOR_SLOTS[slot] ? 1 : item.stackSize
@@ -216,7 +219,7 @@ function shiftClick (ctx: ClickContext, slot: number) {
   if (slot < inventoryStart || (isPlayerInventory && slot === 45)) {
     targets = isPlayerInventory || rules.crafting ? all : [...all].reverse()
   } else if (isPlayerInventory) {
-    const armor = Object.keys(ARMOR_SLOTS).map(Number).filter(s => ARMOR_SLOTS[s].test(item.name) && !slotOf(window, s))
+    const armor = Object.keys(ARMOR_SLOTS).map(Number).filter(s => wornIn(ctx, s, item) && !slotOf(window, s))
     targets = armor.length ? armor : slot < inventoryEnd - 9 ? hotbar : main
   } else {
     targets = rules.quickMoveTo?.(item) ?? (rules.crafting ? gridSlots(rules.crafting) : range(0, inventoryStart))
