@@ -17,7 +17,7 @@ if (isInNode) {
         console.log('Forcefully shutting down...')
         process.exit(0)
       }, 2000)
-      for (const serv of _servers) {
+      for (const serv of [..._servers]) {
         serv.log('Server shutting down...')
         serv.quit()
       }
@@ -35,6 +35,7 @@ if (isInNode) {
 
 export const server = function (serv: Server, settings: Options) {
   _servers.push(serv)
+  serv.cleanupFunctions.push(() => { const i = _servers.indexOf(serv); if (i >= 0) _servers.splice(i, 1) })
 
   // Keep a rolling buffer of recent logs and errors for debug HTTP endpoints
   serv._logBuffer ??= []

@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
 import { Vec3 } from 'vec3'
 import { createTestServer, type TestServer } from '../common/testServer'
 
@@ -162,4 +164,20 @@ test('a player who flew in creative takes fall damage again in survival', async 
   const ground = player.position.clone()
   for (const y of [5, 10, 5, 0]) { await client.move(ground.offset(0, y, 0), y === 0); await serv.runTicks(2) }
   expect(player.health).toBe(13)
+})
+
+test('a server that has ended does not stay in memory', async () => {
+  setFlagsFromString('--expose-gc')
+  const gc = runInNewContext('gc')
+  const run = async () => {
+    serv = await createTestServer({ version: '1.21.4' })
+    await serv.join()
+    await serv.stop()
+    return new WeakRef(serv)
+  }
+  const first = await run()
+  await run()
+  for (let i = 0; i < 20 && first.deref(); i++) { await new Promise(resolve => { setTimeout(resolve, 50) }); gc() }
+  // not `toBeUndefined`: a failure would print the whole server
+  expect(!!first.deref()).toBe(false)
 })
