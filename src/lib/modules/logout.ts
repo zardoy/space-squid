@@ -9,12 +9,15 @@ export const server = function (serv: Server) {
         serv.err('[quit] Error in cleanup function: ' + err)
       }
     })
-    await Promise.all(serv.players.map((player) => {
+    // listen first: a connection without a network ends at once
+    await Promise.all([...serv.players].map((player) => {
+      const disconnected = once(player, 'disconnected')
       player.kick(reason)
-      return once(player, 'disconnected')
+      return disconnected
     }))
+    const closed = once(serv._server, 'close' as any)
     serv._server.close()
-    await once(serv._server, 'close' as any)
+    await closed
   }
 }
 

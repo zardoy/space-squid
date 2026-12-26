@@ -48,6 +48,13 @@ export const player = (player: Player, serv: Server, { basePositionAntiCheat = f
     const lastPosition = player.knownPosition
     // Allow server teleports/moves to pass through
     const currentTime = Date.now()
+    // Allow server teleports. Also while the client has not answered the one before: the last one counts
+    if (teleport) {
+      lastMovementTime = currentTime
+      player.pendingTeleport = undefined
+      player.validateNextPosition = undefined
+      return
+    }
     // Check if this is a response to our teleport
     if (player.pendingTeleport) {
       cancel(false) // while waiting for teleport confirmation, ignore old movements
@@ -61,11 +68,6 @@ export const player = (player: Player, serv: Server, { basePositionAntiCheat = f
         cancel(false)
         return
       }
-      return
-    }
-    // Allow server teleports
-    if (teleport) {
-      lastMovementTime = currentTime
       return
     }
     const deltaTime = (currentTime - lastMovementTime) / 1000 // Convert to seconds
@@ -93,7 +95,7 @@ export const player = (player: Player, serv: Server, { basePositionAntiCheat = f
     }
 
     // Anti-cheat: Movement speed limit (vanilla-like approach)
-    if (basePositionAntiCheat && lastPosition && !teleport) {
+    if (basePositionAntiCheat && lastPosition) {
       const speedCheck = validateMovementSpeed(player, lastPosition, position)
 
       // Add debug fields to player

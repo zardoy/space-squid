@@ -48,12 +48,17 @@ export const player = function (player: Player) {
     })
   }
 
+  const receivedPosition = (position: Vec3, onGround: boolean) => {
+    // The client is exactly where a teleport put it. Nothing moves then and nothing would check it off (move_cancel in safeZones.ts): its next step was taken back
+    if (player.validateNextPosition && player.position.equals(position) && player.onGround === onGround) player.validateNextPosition = undefined
+    return player.sendPosition(position, onGround)
+  }
   player._client.on('position', ({ x, y, z, onGround } = {} as never) => {
-    player.sendPosition((new Vec3(x, y, z)), onGround)
+    receivedPosition(new Vec3(x, y, z), onGround)
   })
 
   player._client.on('position_look', ({ x, y, z, onGround, yaw, pitch } = {} as never) => {
-    player.sendPosition((new Vec3(x, y, z)), onGround)
+    receivedPosition(new Vec3(x, y, z), onGround)
     receivedLook(yaw, pitch, onGround)
   })
 
