@@ -61,12 +61,14 @@ export const player = (player: Player, serv: Server, { basePositionAntiCheat = f
       return
     }
     if (player.validateNextPosition) {
-      if (player.validateNextPosition.distanceTo(position) < 0.1) {
+      // The first position can already be a step further: a player who sprints or falls does not stop for the teleport.
+      // Taking that back would only teleport again, and the next step would be taken back too, for as long as the key is held.
+      // As far as vanilla lets a player move with one packet
+      if (player.validateNextPosition.distanceTo(position) < 10) {
         player.validateNextPosition = undefined
       } else {
         player.teleport(player.validateNextPosition)
         cancel(false)
-        return
       }
       return
     }

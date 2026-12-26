@@ -95,6 +95,25 @@ test('a second teleport before the client answered the first one counts', async 
   expect(player.position).toEqual(from.offset(-8, 0, 0))
 })
 
+test('a player who is moving when a teleport comes goes on from there', async () => {
+  serv = await createTestServer({ version: '1.21.4' })
+  const client = await serv.join(), { player } = client
+  const from = player.position.clone()
+  await player.teleport(from.offset(5, 0, 0))
+  const { teleportId } = client.last('position')
+  await client.send('teleport_confirm', { teleportId })
+  // the first position is a step further already
+  for (const x of [5.6, 6.2, 6.8]) await client.send('position', { ...from.offset(x, 0, 0), onGround: false })
+  expect(player.position).toEqual(from.offset(6.8, 0, 0))
+  expect(client.last('position').teleportId).toBe(teleportId)
+  // somewhere else is not a step
+  await player.teleport(from)
+  await client.send('teleport_confirm', { teleportId: client.last('position').teleportId })
+  await client.send('position', { ...from.offset(30, 0, 0), onGround: true })
+  expect(player.position).toEqual(from)
+  expect(client.last('position')).toMatchObject({ x: from.x, teleportId: teleportId + 2 })
+})
+
 test('a player who flew in creative takes fall damage again in survival', async () => {
   serv = await createTestServer({ version: '1.21.4', gameMode: 1 })
   const client = await serv.join(), { player } = client
