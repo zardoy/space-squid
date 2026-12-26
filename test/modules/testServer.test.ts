@@ -114,6 +114,29 @@ test('a player who is moving when a teleport comes goes on from there', async ()
   expect(client.last('position')).toMatchObject({ x: from.x, teleportId: teleportId + 2 })
 })
 
+test('the first step after a teleport does not lead into a wall or out of a safe zone', async () => {
+  serv = await createTestServer({ version: '1.21.4', basePositionAntiCheat: true })
+  const client = await serv.join(), { player } = client
+  const from = player.position.floored().offset(0.5, 0, 0.5)
+  const teleport = async () => {
+    await player.teleport(from)
+    await client.send('teleport_confirm', { teleportId: client.last('position').teleportId })
+  }
+  const wall = from.offset(1, 0, 0)
+  await serv.setBlock(serv.overworld, wall.floored(), serv.mcData.blocksByName.stone.defaultState!)
+  await teleport()
+  await client.send('position', { ...wall, onGround: true })
+  expect(player.position).toEqual(from)
+
+  serv.addSafeZones(from.x - 1, 0, from.z - 1, from.x + 1, 255, from.z + 1)
+  await teleport()
+  await client.send('position', { ...from.offset(-8, 0, 0), onGround: true })
+  expect(player.position.x).toBeGreaterThanOrEqual(from.x - 1.5)
+  await teleport()
+  await client.send('position', { ...from.offset(-0.3, 0, 0), onGround: true })
+  expect(player.position).toEqual(from.offset(-0.3, 0, 0))
+})
+
 test('a player who flew in creative takes fall damage again in survival', async () => {
   serv = await createTestServer({ version: '1.21.4', gameMode: 1 })
   const client = await serv.join(), { player } = client
