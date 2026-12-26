@@ -55,6 +55,8 @@ class MCServer extends EventEmitter {
 
   constructor() {
     super()
+    // every module may listen to the same event
+    this.setMaxListeners(0)
   }
 
   connect (options: Options) {

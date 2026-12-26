@@ -28,15 +28,20 @@ test('a player joins, places, opens, smelts and digs without waiting', async () 
   player.inventory.updateSlot(38, item('coal', 1))
   // 3 slots of the furnace, 27 of the inventory, then the hotbar
   for (const [from, to] of [[31, 0], [32, 1]]) { await client.clickSlot(from); await client.clickSlot(to) }
-  const start = Date.now()
+  const start = performance.now()
   await serv.runTicks(230)
-  expect(Date.now() - start).toBeLessThan(5000)
+  expect(performance.now() - start).toBeLessThan(5000)
   await client.clickSlot(2, 0, 1)
   await client.closeWindow()
   expect(player.inventory.items().map(i => `${i.count} ${i.name}`)).toContain('1 charcoal')
 
   await client.dig(at)
   expect(await nameAt(at)).toBe('air')
+  // the item lies there for half a second before it can be picked up
+  await client.move(at.offset(0.5, 0, 0.5))
+  expect(player.inventory.items().find(i => i.name === 'furnace')?.count).toBe(1)
+  await serv.runTicks(30)
+  expect(player.inventory.items().find(i => i.name === 'furnace')?.count).toBe(2)
 })
 
 test('time only passes with runTicks', async () => {

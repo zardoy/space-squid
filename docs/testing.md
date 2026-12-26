@@ -21,7 +21,8 @@ await serv.stop()                             // saves with a `worldFolder`, thr
 
 - `client.send(name, params)` sends any packet, `client.received` and `client.last(name)` are what the server sent.
 - `client.move`, `clickBlock`, `useItem`, `dig`, `clickSlot`, `closeWindow`, `leave` send what a real client would.
-- `serv.runTicks(n)` also works on a normal server: the interval waits meanwhile. Timers and `Date.now()` are not faster.
+- `Date.now()` goes ahead 50 ms with every tick while a test server runs, so that items can be picked up and so on. Timers are not faster.
+- `serv.runTicks(n)` also works on a normal server: the interval waits meanwhile. `Date.now()` stays as it is there.
 - The same `worldFolder` in a second `createTestServer` opens the saved world again.
 
 The tests of this repo use it from source, see `test/common/testServer.ts` and `test/modules/testServer.test.ts`.

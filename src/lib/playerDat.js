@@ -598,3 +598,6 @@ const getNewPlayerData = (player, snakeCase, theFlattening) => {
 }
 
 export { read, save, playerDefaults, getNewPlayerData }
+
+/** players of servers without a world folder are remembered as long as the process runs */
+export const forgetPlayers = () => inMemoryStorage.clear()

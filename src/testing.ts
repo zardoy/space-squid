@@ -1,6 +1,7 @@
 import './lib/noConsole'
 import { EventEmitter } from 'events'
 import { Vec3 } from 'vec3'
+import { forgetPlayers } from './lib/playerDat'
 import { createMCServer, type FullPlayer, type FullServer, type InputOptions } from './index'
 
 /** The protocol server without a socket: test clients are connected to the game directly. */
@@ -12,12 +13,18 @@ class MemoryServer extends EventEmitter {
 }
 const settle = async () => { for (let i = 0; i < 3; i++) await new Promise(resolve => { setImmediate(resolve) }) }
 const FACE_UP = 1
+/** ms, the server ignores clicks that come faster than a mouse can */
+const CLICK_PAUSE = 20
+
+/** `Date.now()` is ahead of the real clock by the ticks that were run (50 ms each): what the server times with it (picking up items, digging, clicks) goes on too */
+const clock = { now: Date.now, ahead: 0, users: 0 }
+const useClock = () => { if (!clock.users++) Date.now = () => clock.now.call(Date) + clock.ahead }
+const leaveClock = () => { if (!--clock.users) Date.now = clock.now }
 
 /** A player as the server sees it. What a real client would send is sent with the methods, what it would receive is in `received`. */
 export class TestClient {
   received: Array<{ name: string, params: any }> = []
   private sequence = 0
-  private lastClick = 0
   /** @internal */
   connection: any
   player!: FullPlayer
@@ -67,14 +74,14 @@ export class TestClient {
   }
   /** right click on a side of a block: opens it, or places what is in the hand */
   async clickBlock (position: Vec3, face = FACE_UP, cursor = new Vec3(0.5, 0.5, 0.5)) {
-    await this.pause()
+    clock.ahead += CLICK_PAUSE
     await this.send('block_place', {
       hand: 0, location: position.floored(), direction: face, cursorX: cursor.x, cursorY: cursor.y, cursorZ: cursor.z, insideBlock: false, worldBorderHit: false, sequence: ++this.sequence
     })
   }
   /** right click with the item in the hand */
   async useItem () {
-    await this.pause()
+    clock.ahead += CLICK_PAUSE
     await this.send('use_item', { hand: 0, sequence: ++this.sequence, rotation: { x: 0, y: 0 } })
   }
   /** breaks a block, without waiting as long as it takes */
@@ -97,12 +104,6 @@ export class TestClient {
     this.connection.end('left')
     await settle()
   }
-  /** the server ignores clicks that come faster than a mouse can */
-  private async pause () {
-    const wait = this.lastClick + 20 - Date.now()
-    if (wait > 0) await new Promise(resolve => { setTimeout(resolve, wait) })
-    this.lastClick = Date.now()
-  }
   private windowId () { return this.player.windowId ?? 0 }
 }
 
@@ -116,7 +117,7 @@ export interface TestServer extends FullServer {
 }
 
 /**
- * A complete server in this process for tests: no network, a flat world, and time that only passes with `runTicks`.
+ * A complete server in this process for tests: no network, a flat world, and time that only passes with `runTicks` (`Date.now()` too, timers do not).
  *
  * ```ts
  * const serv = await createTestServer({ version: '1.21.4' })
@@ -126,6 +127,9 @@ export interface TestServer extends FullServer {
  * ```
  */
 export async function createTestServer (options: InputOptions, prepare?: (serv: FullServer) => void): Promise<TestServer> {
+  useClock()
+  // what players of the server before had
+  forgetPlayers()
   const serv = createMCServer({
     'online-mode': false,
     motd: 'test',
@@ -139,9 +143,9 @@ export async function createTestServer (options: InputOptions, prepare?: (serv: 
     ...options,
     Server: MemoryServer
   } as any) as TestServer
-  serv.setMaxListeners(0)
   serv.errors = []
   serv.on('error', (err: any) => { serv.errors.push(err) })
+  serv.on('tick', () => { clock.ahead += 50 })
   prepare?.(serv)
   if (!serv.pluginsReady) await new Promise<void>(resolve => { serv.once('pluginsReady', () => resolve()) })
   serv.stopTickInterval()
@@ -163,6 +167,7 @@ export async function createTestServer (options: InputOptions, prepare?: (serv: 
       await world.saveNow?.()
     }
     await serv.quit()
+    leaveClock()
     if (serv.errors.length) throw serv.errors[0]
   }
   return serv
