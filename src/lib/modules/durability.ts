@@ -19,6 +19,9 @@ const WEAR: Array<[RegExp, Partial<Record<ToolUse, number>>]> = [
 /** durability points one use costs, 0 for things that are no tools */
 export const wearOf = (itemName: string, use: ToolUse) => WEAR.find(([pattern]) => pattern.test(itemName))?.[1][use] ?? 0
 
+/** What a use costs for a tool of a plugin: durability points, or a function that returns the item afterwards (null = it is used up) for tools that need something else, such as fuel. */
+export type ToolWear = Partial<Record<ToolUse, number>> | ((use: ToolUse, item: Item, player: Player) => Item | null)
+
 /** the item after losing `points`, null when it broke; `random` decides about Unbreaking */
 export function wearItem (item: Item, points: number, random = Math.random): Item | null {
   const max = (item as any).maxDurability
@@ -37,13 +40,18 @@ export function wearItem (item: Item, points: number, random = Math.random): Ite
   return worn
 }
 
+export const server = function (serv: Server) {
+  serv.toolWear = new Map()
+}
+
 export const player = function (player: Player, serv: Server) {
   player.wearHeldItem = (use) => {
     if (player.gameMode === 1 || player.gameMode === 3) return false
     const slot = 36 + player.heldItemSlot
     const item = player.inventory.slots[slot]
     if (!item) return false
-    const worn = wearItem(item, wearOf(item.name, use))
+    const custom = serv.toolWear.get(item.name)
+    const worn = typeof custom === 'function' ? custom(use, item, player) : wearItem(item, custom ? custom[use] ?? 0 : wearOf(item.name, use))
     if (worn === item) return false
     player.inventory.updateSlot(slot, worn!)
     if (worn) return false
@@ -55,6 +63,10 @@ export const player = function (player: Player, serv: Server) {
 }
 
 declare global {
+  interface Server {
+    /** tools of plugins by item name; the vanilla ones are known */
+    toolWear: Map<string, ToolWear>
+  }
   interface Player {
     /** wears the tool in the main hand (survival / adventure); true when it broke and was removed */
     wearHeldItem: (use: ToolUse) => boolean

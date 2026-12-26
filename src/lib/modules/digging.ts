@@ -5,7 +5,7 @@ import { CustomWorld } from './world'
 export const player = function (player: Player, serv: Server, { version }: Options) {
   const mcData = serv.mcData
   function cancelDig ({ position, block }) {
-    player.sendBlock(position, block.type)
+    player.sendBlock(position, block.stateId)
   }
 
   player._client.on('block_dig', ({ location, status, face, sequence }) => {
@@ -70,7 +70,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       if (currentlyDugBlock.type === 0) return
       if (status === 0) {
         if (player.gameMode === 1) {
-          creativeDigging(pos)
+          void creativeDigging(pos, block, directionVector)
         } else {
           startDigging(pos, sequence)
         }
@@ -153,6 +153,81 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     }
   }
 
+  /** Survival: the block goes, the tool wears, the drops fall. `done` is called when nobody has cancelled it. */
+  async function breakBlock (location: Vec3, block: Block, directionVector: Vec3, done?: () => void) {
+    const drops = [] as any[]
+    const dropBase = {
+      blockDropPosition: location.offset(0.5, 0.5, 0.5),
+      blockDropWorld: player.world,
+      // since 1.13 the metadata is the block state, items do not have it
+      blockDropDamage: serv.supportFeature('theFlattening') ? 0 : block.metadata,
+      blockDropPickup: 500,
+      blockDropDeath: 60 * 5 * 1000
+    }
+    if (typeof mcData.blockLoot === 'undefined') {
+      drops.push({
+        ...dropBase,
+        blockDropVelocity,
+        blockDropId: serv.supportFeature('theFlattening') ? block.drops?.[0] : block.type
+      })
+    } else {
+      const heldItem = player.inventory.slots[36 + player.heldItemSlot]
+      let enchants: { name: string; lvl: number }[] | undefined
+      try {
+        enchants = heldItem?.enchants
+      } catch (e) {
+      }
+      const silkTouch = enchants?.map(enchant => enchant.name).includes('silk_touch')
+      const blockDrops = (mcData.blockLoot?.[block.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
+      // the listed chances only count the entries of a table: leaves would give everything every time
+      const leaves = /_leaves$/.test(block.name)
+      const flint = Math.random() < 0.1
+      const keep = (item: string) => {
+        if (block.name === 'gravel' && !silkTouch) return (item === 'flint') === flint
+        if (!leaves) return true
+        if (silkTouch || heldItem?.name === 'shears') return /_leaves$/.test(item)
+        if (/_leaves$/.test(item)) return false
+        return Math.random() < (item === 'stick' ? 0.02 : item === 'apple' ? 0.005 : item === 'jungle_sapling' ? 0.025 : 0.05)
+      }
+      for (const drop of blockDrops) {
+        if (!keep(drop.item)) continue
+        drops.push({
+          ...dropBase,
+          blockDropVelocity,
+          blockDropId: mcData.itemsByName[drop.item].id,
+          blockDropCount: drop.item === block.name ? 1 : dropCount(block.name)
+        })
+      }
+    }
+    const { cancelled } = await player.behavior('dug', {
+      position: location,
+      block,
+      dropBlock: true,
+      drops,
+      directionVector
+    }, async (data) => {
+      player.changeBlock(data.position, 0, 0)
+      // not for blocks that break instantly
+      if ((block.hardness ?? 1) > 0) player.wearHeldItem('mine')
+      const aboveBlock = await player.world.getBlock(data.position.offset(0, 1, 0))
+      if (aboveBlock.material === 'plant') {
+        await player.setBlock(data.position.offset(0, 1, 0), 0)
+      }
+      if (data.dropBlock) {
+        drops.forEach(drop => dropBlock(drop))
+      }
+      done?.()
+    }, cancelDig)
+    return !cancelled
+  }
+
+  player.digBlock = async (position, directionVector = new Vec3(0, 0, 0)) => {
+    const block = player.world.getLoadedColumnAt(position)?.getBlock(new Vec3(position.x & 15, position.y, position.z & 15))
+    if (!block || block.type === 0 || player.gameMode >= 2) return false
+    if (serv.isBlockAllowed && !serv.isBlockAllowed(position, 0, { player, type: 'updateWorld' })) return false
+    return player.gameMode === 1 ? creativeDigging(position, block, directionVector) : breakBlock(position, block, directionVector)
+  }
+
   const blockDropVelocity = new Vec3(Math.random() * 4 - 2, Math.random() * 2 + 2, Math.random() * 4 - 2)
   async function completeDigging (location: Vec3, directionVector: Vec3, sequenceId?: number) {
     clearInterval(animationInterval)
@@ -182,77 +257,16 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       })
     }
     if (!stop) {
-      const drops = [] as any[]
-      const dropBase = {
-        blockDropPosition: location.offset(0.5, 0.5, 0.5),
-        blockDropWorld: player.world,
-        // since 1.13 the metadata is the block state, items do not have it
-        blockDropDamage: serv.supportFeature('theFlattening') ? 0 : currentlyDugBlock.metadata,
-        blockDropPickup: 500,
-        blockDropDeath: 60 * 5 * 1000
-      }
-      if (typeof mcData.blockLoot === 'undefined') {
-        drops.push({
-          ...dropBase,
-          blockDropVelocity: blockDropVelocity,
-          blockDropId: serv.supportFeature('theFlattening') ? currentlyDugBlock.drops?.[0] : currentlyDugBlock.type
+      void breakBlock(location, currentlyDugBlock, directionVector, () => {
+        if (!serv.supportFeature('acknowledgePlayerDigging')) return
+        player._client.write('acknowledge_player_digging', {
+          sequenceId, // 1.19
+          location,
+          block: 0,
+          status: 2,
+          successful: true
         })
-      } else {
-        const heldItem = player.inventory.slots[36 + player.heldItemSlot]
-        let enchants: { name: string; lvl: number }[] | undefined
-        try {
-          enchants = heldItem?.enchants
-        } catch (e) {
-        }
-        const silkTouch = enchants?.map(enchant => enchant.name).includes('silk_touch')
-        const blockDrops = (mcData.blockLoot?.[currentlyDugBlock.name]?.drops ?? []).filter(drop => !(drop[`${silkTouch ? 'noS' : 's'}ilkTouch`] ?? false))
-        // the listed chances only count the entries of a table: leaves would give everything every time
-        const leaves = /_leaves$/.test(currentlyDugBlock.name)
-        const flint = Math.random() < 0.1
-        const keep = (item: string) => {
-          if (currentlyDugBlock.name === 'gravel' && !silkTouch) return (item === 'flint') === flint
-          if (!leaves) return true
-          if (silkTouch || heldItem?.name === 'shears') return /_leaves$/.test(item)
-          if (/_leaves$/.test(item)) return false
-          return Math.random() < (item === 'stick' ? 0.02 : item === 'apple' ? 0.005 : item === 'jungle_sapling' ? 0.025 : 0.05)
-        }
-        for (const drop of blockDrops) {
-          if (!keep(drop.item)) continue
-          drops.push({
-            ...dropBase,
-            blockDropVelocity: blockDropVelocity,
-            blockDropId: mcData.itemsByName[drop.item].id,
-            blockDropCount: drop.item === currentlyDugBlock.name ? 1 : dropCount(currentlyDugBlock.name)
-          })
-        }
-      }
-      player.behavior('dug', {
-        position: location,
-        block: currentlyDugBlock,
-        dropBlock: true,
-        drops,
-        directionVector
-      }, async (data) => {
-        player.changeBlock(data.position, 0, 0)
-        // not for blocks that break instantly
-        if ((currentlyDugBlock.hardness ?? 1) > 0) player.wearHeldItem('mine')
-        const aboveBlock = await player.world.getBlock(data.position.offset(0, 1, 0))
-        if (aboveBlock.material === 'plant') {
-          await player.setBlock(data.position.offset(0, 1, 0), 0)
-        }
-        if (data.dropBlock) {
-          drops.forEach(drop => dropBlock(drop))
-        }
-        if (serv.supportFeature('acknowledgePlayerDigging')) {
-          player._client.write('acknowledge_player_digging', {
-            sequenceId, // 1.19
-            location,
-            block: 0,
-            status: 2,
-            successful: true
-          })
-        }
-      }, cancelDig)
+      })
     } else {
       player._client.write('block_change', {
         location,
@@ -282,17 +296,19 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     })
   }
 
-  function creativeDigging (location) {
-    player.behavior('dug', {
+  async function creativeDigging (location: Vec3, block: Block, directionVector: Vec3) {
+    const { cancelled } = await player.behavior('dug', {
       position: location,
-      block: currentlyDugBlock,
+      block,
+      directionVector,
+      drops: [],
       dropBlock: false,
       blockDropCount: 0,
       blockDropPosition: location.offset(0.5, 0.5, 0.5),
       blockDropWorld: player.world,
       blockDropVelocity: blockDropVelocity,
-      blockDropId: currentlyDugBlock.type,
-      blockDropDamage: currentlyDugBlock.metadata,
+      blockDropId: block.type,
+      blockDropDamage: block.metadata,
       blockDropPickup: 500,
       blockDropDeath: 60 * 5 * 1000
     }, async (data) => {
@@ -303,6 +319,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
       }
       if (data.dropBlock) dropBlock(data)
     }, cancelDig)
+    return !cancelled
   }
 }
 
@@ -320,6 +337,11 @@ const directionToVector = [new Vec3(0, -1, 0), new Vec3(0, 1, 0), new Vec3(0, 0,
 declare global {
   interface Player {
     debugDigChunkUpdate?: boolean
+    /**
+     * Breaks one more block for the player, as if they had dug it with the item in the hand, but at once: plugins can cancel it (`dug_cancel`), the tool wears, the drops fall. For tools that break several blocks:
+     * call it in `dug_done`, and mind that it emits `dug_done` too. `directionVector` points out of the side that was hit. False: nothing was broken.
+     */
+    digBlock: (position: Vec3, directionVector?: Vec3) => Promise<boolean>
   }
 
   interface PlayerBehaviorInputMap {
