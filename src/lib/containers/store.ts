@@ -38,6 +38,8 @@ export interface ContainerStore {
   itemsOf (world: any, pos: Vec3, size: number): Promise<Array<Item | null>>
   /** items fall out of a container block at `pos` (set by the containers module) */
   dropStacks?: (world: any, pos: Vec3, items: Array<Item | null>) => void
+  /** writes a slot of a block entity at `pos` */
+  putSlot (world: any, pos: Vec3, entity: any, slot: number, item: Item | null): void
   setSlot (world: any, pos: Vec3, blockName: string, size: number, slot: number, item: Item | null): Promise<void>
 }
 
@@ -190,14 +192,17 @@ export function createContainerStore (serv: Server, options: Options): Container
       return entity ? store.readSlots(entity, size) : new Array(size).fill(null)
     },
 
-    async setSlot (world, pos, blockName, size, slot, item) {
-      const entity = (await store.entityAt(world, pos, blockName))!
+    putSlot (world, pos, entity, slot, item) {
       // edited in the raw list: items of this version the server does not know stay untouched
       const raw: any[] = (entity.Items?.value?.value ?? []).filter((n: any) => n.Slot?.value !== slot)
       if (item) raw.push(store.itemToNbt(item, slot))
       raw.sort((a, b) => a.Slot.value - b.Slot.value)
       entity.Items = raw.length ? { type: 'list', value: { type: 'compound', value: raw } } : { type: 'list', value: { type: 'end', value: [] } }
       world.saveAt?.(pos)
+    },
+
+    async setSlot (world, pos, blockName, size, slot, item) {
+      store.putSlot(world, pos, (await store.entityAt(world, pos, blockName))!, slot, item)
     }
   }
   return store

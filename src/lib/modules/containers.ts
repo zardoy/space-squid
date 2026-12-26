@@ -38,6 +38,18 @@ const kindOf = (name: string): Kind | undefined => {
 }
 const SIZES: Record<Kind, number> = { chest: 27, ender_chest: 27, barrel: 27, shulker_box: 27, hopper: 5, dispenser: 9, dropper: 9 }
 
+/** `items` and `set` work at once: no one can take an item between reading and writing it */
+export interface ContainerAccess {
+  kind: string
+  parts: Vec3[]
+  size: number
+  items: () => Array<Item | null>
+  /** no shulker boxes in shulker boxes */
+  accepts: (item: Item) => boolean
+  /** writes a slot; players that look into the container see it */
+  set: (slot: number, item: Item | null) => void
+}
+
 export const server = (serv: Server, options: Options) => {
   const store: ContainerStore = serv.containers = createContainerStore(serv, options)
   const mcData = serv.mcData
@@ -196,6 +208,31 @@ export const server = (serv: Server, options: Options) => {
   }
   serv.openContainer = openContainer
 
+  // ----------------------------------------------------------------- moving items without a player
+  serv.containerAt = async (world, pos) => {
+    const ref = await describe(world, pos)
+    if (!ref || ref.kind === 'ender_chest') return undefined
+    const entities: any[] = []
+    for (const p of ref.parts) {
+      if (!await world.getColumnAt(p)) return undefined
+      await store.unpackLoot(world, p, ref.partSize)
+      entities.push(await store.entityAt(world, p, ref.blockName))
+    }
+    return {
+      kind: ref.kind,
+      parts: ref.parts,
+      size: ref.size,
+      items: () => entities.flatMap(entity => store.readSlots(entity, ref.partSize)),
+      accepts: item => ref.kind !== 'shulker_box' || kindOf(item.name) !== 'shulker_box',
+      set (slot, item) {
+        const part = Math.floor(slot / ref.partSize)
+        store.putSlot(world, ref.parts[part], entities[part], slot % ref.partSize, item)
+        const seen = new Set(ref.parts.flatMap(p => [...viewers.get(viewKey(world, p)) ?? []]))
+        for (const viewer of seen) viewer.refresh(slot, item)
+      }
+    }
+  }
+
   // ----------------------------------------------------------------- breaking
   const dropStacks = (world: any, pos: Vec3, items: Array<Item | null>) => {
     const entityId = mcData.entitiesByName[mcData.version['<']('1.11') ? 'Item' : 'item']?.id
@@ -333,6 +370,11 @@ declare global {
     containers: ContainerStore
     /** opens the container block at `pos` for the player (chest, barrel, shulker box, hopper, dispenser, dropper, ender chest); false when there is none */
     openContainer: (player: Player, world: any, pos: Vec3) => Promise<boolean>
+    /**
+     * The container block at `pos` for code that moves items, such as a pipe: chest (both halves of a double one), barrel, shulker box, hopper, dispenser, dropper.
+     * Nothing when there is none. Ask again every time: the block can be gone or have become a double chest.
+     */
+    containerAt: (world: any, pos: Vec3) => Promise<ContainerAccess | undefined>
     /** @internal */
     containerBroken: (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean) => Promise<void>
   }
