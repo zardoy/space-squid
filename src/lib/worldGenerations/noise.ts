@@ -1,5 +1,6 @@
 import { Vec3 } from 'vec3'
 import { fixSetBiome } from './biomeFix'
+import { PRESET_SETTINGS } from './presets'
 import { parseWorldSeed } from 'minecraft-worldgen/dist/rng/random'
 import { ChunkData, InitInfo } from 'minecraft-worldgen/dist/worker/data'
 import { BUILTIN_RECIPES } from 'minecraft-worldgen/dist/recipe/builtin'
@@ -8,9 +9,6 @@ import { ChunkSource, createChunkSource, WebWorkerFactory } from 'minecraft-worl
 
 const DIMENSIONS: Record<string, { settings: string }> = {
   overworld: { settings: 'minecraft:overworld' }, nether: { settings: 'minecraft:nether' }, end: { settings: 'minecraft:end' }
-}
-const PRESET_SETTINGS: Record<string, string> = {
-  default: 'minecraft:overworld', amplified: 'minecraft:amplified', large_biomes: 'minecraft:large_biomes', caves: 'minecraft:caves', floating_islands: 'minecraft:floating_islands'
 }
 
 /** a light section of sky light 15 everywhere */

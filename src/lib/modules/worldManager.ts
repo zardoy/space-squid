@@ -1,6 +1,6 @@
 import UserError from '../user_error'
 import type { WorldEnvironment } from './world'
-import { BUILTIN_RECIPES } from 'minecraft-worldgen/dist/recipe/builtin'
+import { NOISE_PRESETS } from '../worldGenerations/presets'
 
 /**
  * Multiverse-style world management commands on top of `serv.createWorld` / `serv.removeWorld` / `player.changeWorld`:
@@ -8,7 +8,6 @@ import { BUILTIN_RECIPES } from 'minecraft-worldgen/dist/recipe/builtin'
  *   /mv list | /mv info [world] | /mv who [world] | /mv tp <world> [player] | /mv remove <world>
  * (plus the short forms /mvcreate /mvlist /mvinfo /mvwho /mvtp /mvremove)
  */
-const PRESETS = ['default', 'amplified', 'large_biomes', 'caves', 'floating_islands', ...Object.keys(BUILTIN_RECIPES)]
 const ENV_ALIASES: Record<string, WorldEnvironment> = { normal: 'normal', overworld: 'normal', nether: 'nether', end: 'end', the_end: 'end', the_nether: 'nether' }
 
 const tokenize = (input: string): string[] => input.trim().split(/\s+/).filter(Boolean)
@@ -47,7 +46,7 @@ export const server = function (serv: Server) {
       if (!/^[A-Za-z0-9_-]{1,32}$/.test(name)) throw new UserError('World names may only contain letters, digits, _ and - (max 32 characters)')
       const environment = ENV_ALIASES[envName.toLowerCase()]
       if (!environment) throw new UserError(`Unknown environment '${envName}' (normal | nether | end)`)
-      if (flags.t && !PRESETS.includes(flags.t)) throw new UserError(`Unknown preset '${flags.t}' (${PRESETS.join(' | ')})`)
+      if (flags.t && !NOISE_PRESETS.includes(flags.t)) throw new UserError(`Unknown preset '${flags.t}' (${NOISE_PRESETS.join(' | ')})`)
       if (flags.t && flags.t !== 'default' && environment !== 'normal') throw new UserError('Presets only apply to normal worlds')
       const world = serv.createWorld({ name, environment, generator: flags.g, seed: flags.s, preset: flags.t })
       return `Created world '${name}' (${world.environment}, generator ${world.generatorName}, seed ${world.seed}). Use /mv tp ${name}`

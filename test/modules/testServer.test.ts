@@ -4,8 +4,12 @@ import { tmpdir } from 'node:os'
 import { Vec3 } from 'vec3'
 import { createTestServer, type TestServer } from '../common/testServer'
 
-let serv: TestServer
-afterEach(async () => { await serv.stop() })
+let serv: TestServer, folder: string | undefined
+afterEach(async () => {
+  await serv.stop()
+  if (folder) await rm(folder, { recursive: true, force: true })
+  folder = undefined
+})
 
 const item = (name: string, count = 1) => new serv.PrismarineItem(serv.mcData.itemsByName[name].id, count)
 const nameAt = async (pos: Vec3) => (await serv.overworld.getBlock(pos)).name
@@ -70,6 +74,18 @@ test('a world is saved on stop and is the same in the next server', async () => 
     expect(await nameAt(at)).toBe('gold_block')
     expect([player.inventory.slots[20]?.name, player.inventory.slots[20]?.count]).toEqual(['apple', 7])
   } finally { await rm(worldFolder, { recursive: true, force: true }) }
+})
+
+test('a world remembers its world type', async () => {
+  const worldFolder = folder = await mkdtemp(tmpdir() + '/squid-')
+  // the template instead of terrain: the data of the noise generator is not needed
+  const open = async (preset?: string) => createTestServer({ version: '1.21.4', worldFolder, chunkTemplate: 's', generation: { name: 'noise', options: { preset } } })
+  serv = await open('classic')
+  await serv.writeLevelDat()
+  await serv.stop()
+  serv = await open()
+  expect(serv.levelData!.generatorName).toBe('classic')
+  expect(serv.worldSpecs.overworld).toMatchObject({ generator: 'noise', preset: 'classic' })
 })
 
 test('a second teleport before the client answered the first one counts', async () => {

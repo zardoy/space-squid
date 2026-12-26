@@ -15,6 +15,7 @@ import { LevelDatFull } from 'prismarine-provider-anvil/src/level'
 import generations from '../generations'
 import { dimensionNbt } from './dimensionCodec'
 import { fixSetBiome } from '../worldGenerations/biomeFix'
+import { isNoisePreset } from '../worldGenerations/presets'
 import { makeTemplateGenerator, getTemplateSpawnPoint } from '../worldGenerations/template'
 import { Vec3 } from 'vec3'
 import UserError from '../user_error'
@@ -57,6 +58,8 @@ export const server: ServerModule = async function (serv, options) {
           generation.name = 'superflat'
         } else if (levelData.generatorName === 'default' || levelData.generatorName === 'diamond_square') {
           generation.name = 'noise'
+        } else if (isNoisePreset(levelData.generatorName)) {
+          generation = { ...generation, name: 'noise', options: { ...generation.options, preset: levelData.generatorName } }
         } else if (generations[levelData.generatorName]) {
           generation.name = levelData.generatorName
         } else {
@@ -296,7 +299,7 @@ export const server: ServerModule = async function (serv, options) {
   serv.overworld.environment = 'normal'
   serv.overworld.dimensionId = 0
   serv.overworld.worldName = 'overworld'
-  serv.worldSpecs.overworld = { name: 'overworld', environment: 'normal', generator: generation.name, seed: generationOptions.seed }
+  serv.worldSpecs.overworld = { name: 'overworld', environment: 'normal', generator: generation.name, seed: generationOptions.seed, preset: generationOptions.preset }
   serv.createWorld = createWorld
   serv.netherworld = createWorld({ name: 'nether', environment: 'nether' })
   serv.endworld = createWorld({ name: 'end', environment: 'end' })
@@ -587,7 +590,10 @@ const levelDatWriter = (serv: Server, options: Options) => {
     const getGeneratorName = (world: string) => {
       const original = serv.worlds[world].generatorName
       if (original === 'superflat') return 'flat'
-      if (original === 'noise') return 'default'
+      if (original === 'noise') {
+        const preset = serv.worldSpecs[world]?.preset
+        return isNoisePreset(preset) ? preset : 'default'
+      }
       if (original === 'customized') return 'customized'
       return original
     }
@@ -896,7 +902,7 @@ export interface WorldSpec {
   /** generator name (see generations.js; default: the server generator, nether/end variants for noise) */
   generator?: string
   seed?: number | bigint | string
-  /** noise generator overworld preset: default | amplified | large_biomes | caves | floating_islands */
+  /** noise generator overworld preset: default | amplified | large_biomes | caves | floating_islands, or a built-in recipe (classic, mining, islands, ...) */
   preset?: string
   /** noise generator custom dimension: built-in recipe name (`mining` | `islands` | `chaos`), `{ builtin, options }`, `{ script, options }` or a recipe object (see docs/worlds.md) */
   recipe?: string | Record<string, any>

@@ -87,6 +87,8 @@ declare global {
         minY?: number
         seed?: string | number | bigint
         version?: string
+        /** noise generator: vanilla's `amplified`, `large_biomes`, ... or a built-in recipe (`classic`: no big caves); saved with the world */
+        preset?: string
       }
     }
     /**

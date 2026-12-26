@@ -17,6 +17,8 @@ Short forms: `/mvcreate /mvlist /mvinfo /mvwho /mvtp /mvremove`.
 * `-t` preset (noise generator, overworld): `default`, `amplified`, `large_biomes`, `caves`, `floating_islands`
   (the vanilla noise settings of the same name, evaluated on the biome table of the loaded datapack, vanilla's own table when there is none)
 
+The main world takes it too: `"generation": { "name": "noise", "options": { "preset": "classic" } }`. The preset is saved in `level.dat` (`generatorName`), so the world keeps it.
+
 Worlds can also be declared in the server options:
 
 ```json
@@ -40,6 +42,7 @@ Built-in recipes (use as `-t`, or as `recipe`):
 | --- | --- |
 | `mining` | stone world, bedrock floor, worm tunnels + caverns, ores x4 (`oreFactor`), no trees / villages. Options: `surfaceY, hills, oreFactor, caves, carvers, wormSize, chamberThreshold, minY, height` |
 | `islands` | grassy islands over an endless void. Options: `level, spread, size, thickness, presence, biome` |
+| `classic` | the normal overworld without the big caves of 1.18: only narrow tunnels and ravines, with structures (`structures`) |
 | `chaos` | random layered noise terrain, random block bands, random biome patchwork - derived from the world seed (`chaosSeed` overrides) |
 
 ```

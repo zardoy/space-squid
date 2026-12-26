@@ -36,8 +36,8 @@ importers:
         specifier: ^1.68.0
         version: 1.68.0
       minecraft-worldgen:
-        specifier: ^0.1.7
-        version: 0.1.7
+        specifier: ^0.1.8
+        version: 0.1.8
       mkdirp:
         specifier: ^2.1.3
         version: 2.1.6
@@ -2053,8 +2053,8 @@ packages:
     resolution: {integrity: sha512-atAGg/fhIVqyK6voWvED5QA+4ah65PNwpoDnkHawWhVzQbwFii77KcF6OpsU/Xlbi0o9GpihHiPdORSxXEA+Ug==}
     engines: {node: '>=22'}
 
-  minecraft-worldgen@0.1.7:
-    resolution: {integrity: sha512-VjaKP7HbfiwXWP/Q4tml9VDThUuj93AL6eyz1uKp2Y0OI4hjQFkYahp88I6xTy3klPh6OfqPyiwjuP72gxuV0w==}
+  minecraft-worldgen@0.1.8:
+    resolution: {integrity: sha512-Qh6kFd7DGA23aBiB+bMnyAH2ApvNc2tX2tXkqie7tLtJfJR+gSl5ylOrUjtfaVCpb9j5o+uK0RDF8SJhgmqkjw==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -4854,7 +4854,7 @@ snapshots:
       - encoding
       - supports-color
 
-  minecraft-worldgen@0.1.7:
+  minecraft-worldgen@0.1.8:
     dependencies:
       adm-zip: 0.5.16
       prismarine-nbt: 2.7.0
