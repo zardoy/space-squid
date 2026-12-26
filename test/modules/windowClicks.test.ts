@@ -44,6 +44,20 @@ describe('crafting in the inventory', () => {
     t.click(0)
     expect([t.cursor(), t.at(0), t.at(1), t.at(4)]).toEqual(['1 crafting_table', null, null, null])
   })
+  test('used ingredients come from somewhere else as long as there are any', () => {
+    let stored = 5
+    const t = setup('1.21.4', 'minecraft:crafting', { rules: { crafting: { start: 1, width: 3, refill: item => item.name === 'oak_log' && item.count === 1 && stored > 0 && !!stored-- } } })
+    t.put(1, 'oak_log', 2)
+    t.click(0)
+    expect([t.cursor(), t.at(1), stored]).toEqual(['4 oak_planks', '2 oak_log', 4])
+    t.click(20); t.click(0, 0, 1)
+    // 4 from there, then the 2 in the grid
+    expect([t.total('oak_planks'), t.at(1), t.at(0), stored]).toEqual([4 + 24, null, null, 0])
+    stored = 100
+    t.put(1, 'oak_log')
+    t.click(0, 0, 1)
+    expect([t.total('oak_planks'), t.at(1), stored]).toEqual([28 + 64, '1 oak_log', 84])
+  })
   test('the result is not a place to put things', () => {
     const t = setup()
     t.put(1, 'oak_log'); t.put(36, 'dirt', 5)

@@ -10,8 +10,11 @@ import { sameComponents } from './itemComponents'
  */
 
 export interface WindowRules {
-  /** crafting grid, row by row; the result is in slot 0 */
-  crafting?: { start: number, width: number }
+  /**
+   * crafting grid, row by row; the result is in slot 0.
+   * `refill`: takes one more of a used ingredient from somewhere else, true when there was one: the grid stays as it is. A shift click then makes one stack at most.
+   */
+  crafting?: { start: number, width: number, refill?: (item: Item) => boolean }
   /** false: the item cannot be put into the slot (taking is always possible) */
   canPlace?: (slot: number, item: Item) => boolean
   /** slots of the container a shift click on an item of the player tries, in this order (default: all of them) */
@@ -114,8 +117,8 @@ function consumeIngredients (ctx: ClickContext) {
     const item = slotOf(window, slot)
     if (!item) continue
     const remainderId = craftingRemainder(registry, item)
-    const rest = withCount(item, item.count - 1)
-    if (remainderId === undefined) { setSlot(window, slot, rest); continue }
+    const rest = rules.crafting!.refill?.(withCount(item, 1)!) ? item : withCount(item, item.count - 1)
+    if (remainderId === undefined) { if (rest !== item) setSlot(window, slot, rest); continue }
     const remainder = new Item(remainderId, 1)
     setSlot(window, slot, rest ?? remainder)
     if (rest) giveOrDrop(ctx, remainder)
@@ -203,7 +206,8 @@ function shiftClick (ctx: ClickContext, slot: number) {
     updateCraftingResult(ctx)
     const first = slotOf(window, 0)
     // until the ingredients or the room run out, or the grid makes something else
-    for (let i = 0; first && i < 1000; i++) {
+    const most = first && rules.crafting.refill ? Math.max(1, Math.floor(first.stackSize / first.count)) : 1000
+    for (let i = 0; first && i < most; i++) {
       const made = takeCrafted(ctx, result => {
         if (!sameItem(result, first) || roomFor(window, result, all) < result.count) return false
         insertItem(window, result, [...all].reverse())
