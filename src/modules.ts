@@ -40,6 +40,8 @@ declare global {
     /** Emit seed once the world is loaded */
     seed: (seed: number | bigint) => void
     warpsLoaded: () => void
+    /** a warp was set or removed */
+    warpsUpdated: () => void
   }
 
   interface Server extends TypedEmitter<ServerEvents> {

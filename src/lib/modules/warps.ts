@@ -62,13 +62,29 @@ export const server = async function (serv: Server, options: Options) {
       serv.warps = serv.warps.filter(w => w.name !== warp.name)
     }
     serv.warps.push(warp)
+    serv.emit('warpsUpdated')
 
+    if (!warpsFolder) return
     // write to fs, ensure dir
     if (!await existsViaStats(warpsFolder)) {
       await fs.promises.mkdir(warpsFolder)
     }
     const fileNameClean = sanitizeFilename(`${warp.name}.yml`)
     await fs.promises.writeFile(path.join(warpsFolder, fileNameClean), stringify(warp))
+  }
+
+  serv.removeWarp = async (name: string) => {
+    if (!serv.warps.some(w => w.name === name)) return
+    serv.warps = serv.warps.filter(w => w.name !== name)
+    serv.emit('warpsUpdated')
+
+    if (!warpsFolder || !await existsViaStats(warpsFolder)) return
+    // the name of the file can be another one than the name of the warp
+    for (const file of await fs.promises.readdir(warpsFolder)) {
+      if (!file.endsWith('.yml')) continue
+      const filePath = path.join(warpsFolder, file)
+      if (parse(await fs.promises.readFile(filePath, 'utf8'))?.name === name) await fs.promises.unlink(filePath)
+    }
   }
 
   serv.commands.add({
@@ -141,6 +157,7 @@ declare global {
   interface Server {
     warps: WorldWarp[],
     setWarp: (warp: WorldWarp) => Promise<void>
+    removeWarp: (name: string) => Promise<void>
   }
 }
 
