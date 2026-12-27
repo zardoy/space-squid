@@ -8,6 +8,11 @@ import type { CustomWorld } from './world'
 
 /** a block placed here takes their place */
 const REPLACEABLE = /^((cave_|void_)?air|water|lava|bubble_column|(soul_)?fire|snow|vine|light|structure_void|(short_|tall_)?grass|(large_)?fern|dead_?bush|(tall_)?seagrass|warped_roots|crimson_roots|nether_sprouts|hanging_roots|glow_lichen)$/
+/** half of a door, bed, tall plant, double chest or pushed out piston: the other half would stay behind */
+const isHalf = (block: Block) => {
+  const { half, part, type, extended } = block.getProperties?.() ?? {} as Record<string, any>
+  return half === 'upper' || half === 'lower' || part !== undefined || type === 'left' || type === 'right' || !!extended || block.name === 'piston_head' || block.name === 'moving_piston'
+}
 const FACINGS = ['south', 'west', 'north', 'east'] as const
 
 export const server = (serv: Server) => {
@@ -51,7 +56,7 @@ export const server = (serv: Server) => {
     const a: any = world.getLoadedColumnAt(source), b: any = world.getLoadedColumnAt(target)
     if (!a || !b) return false
     const block = at(a, source)
-    if (block.type === 0 || !free(at(b, target)) || occupied(world, target) || !allowed(source, 0, 'updateWorld', player) || !allowed(target, block.type, 'placeBlock', player)) return false
+    if (block.type === 0 || isHalf(block) || !free(at(b, target)) || occupied(world, target) || !allowed(source, 0, 'updateWorld', player) || !allowed(target, block.type, 'placeBlock', player)) return false
     const moved = serv.blockData.take(world, source)
     // what is saved there cannot be read
     if (!moved && serv.blockData.has(world, source)) return false
@@ -81,7 +86,7 @@ declare global {
      * `facing`: where a player would stand, a furnace looks there. `face`: the side of the other block that would be clicked, 1 is the top.
      */
     placeBlock: (world: CustomWorld, position: Vec3, item: Item, options?: { player?: Player, facing?: 'north' | 'south' | 'west' | 'east', face?: number }) => Promise<boolean>
-    /** Moves a block with its own data and with what is in it, as another state of it if you like. At once: false when the way is not free, protected, or not loaded. */
+    /** Moves a block with its own data and with what is in it, as another state of it if you like. At once: false when the way is not free, protected, or not loaded, and for one half of a door, bed, tall plant or double chest. Bedrock can be moved, ask `hardness` if you do not want that. */
     moveBlock: (world: CustomWorld, from: Vec3, to: Vec3, options?: { player?: Player, stateId?: number }) => boolean
   }
 }

@@ -398,6 +398,26 @@ test('moveBlock takes the data and what is in it along', async () => {
   expect([again.at(up), again.at(next)]).toEqual([undefined, data])
 })
 
+test('moveBlock does not tear apart what is made of two blocks', async () => {
+  await start()
+  const { player } = await serv.join(), at = player.position.floored().offset(3, 0, 0), up = at.offset(0, 3, 0), world = serv.overworld
+  const put = (name: string, properties: Record<string, any>) => serv.setBlock(world, at, serv.PrismarineBlock.fromProperties(name, properties, 0).stateId!)
+  const halves: [string, Record<string, any>][] = [
+    ['oak_door', { half: 'lower' }], ['oak_door', { half: 'upper' }], ['red_bed', { part: 'head' }], ['red_bed', { part: 'foot' }], ['sunflower', { half: 'lower' }],
+    ['chest', { type: 'left' }], ['trapped_chest', { type: 'right' }], ['piston', { extended: true }], ['piston_head', {}]
+  ]
+  for (const [name, properties] of halves) {
+    await put(name, properties)
+    expect([serv.moveBlock(world, at, up), nameAt(at), nameAt(up)], name + JSON.stringify(properties)).toEqual([false, name, 'air'])
+  }
+  // these only sound like halves
+  for (const [name, properties] of [['oak_stairs', { half: 'top' }], ['oak_trapdoor', { half: 'bottom' }], ['oak_slab', { type: 'double' }], ['chest', { type: 'single' }], ['piston', { extended: false }]] as typeof halves) {
+    await put(name, properties)
+    expect([serv.moveBlock(world, at, up), nameAt(at), nameAt(up)], name).toEqual([true, 'air', name])
+    await set(up, 'air')
+  }
+})
+
 test('a protected block is safe from players and machines, with everything in it', async () => {
   await start()
   const client = await serv.join(), { player } = client, at = player.position.floored().offset(2, 0, 0), world = serv.overworld

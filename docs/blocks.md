@@ -63,7 +63,9 @@ if (await serv.placeBlock(world, position, item, { facing: 'east' })) item.count
 serv.moveBlock(world, from, to)
 ```
 
-`moveBlock` returns false when the way is not free, protected or not loaded, and then nothing has changed.
+`moveBlock` returns false when the way is not free, protected or not loaded, and then nothing has changed. It also refuses half of a door, bed, tall plant, double chest or pushed out piston, because the other half would stay behind.
+
+`breakBlock` leaves blocks alone that cannot be broken (hardness -1), `moveBlock` moves them too, bedrock as well. Check `serv.mcData.blocksByName[name].hardness` first if your machine should not.
 
 ## setBlock
 
