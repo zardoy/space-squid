@@ -1,4 +1,5 @@
 import once from '@tootallnate/once'
+import { savesDone } from '../playerDat'
 
 export const server = function (serv: Server) {
   serv.quit = async (reason = 'Server closed') => {
@@ -18,6 +19,8 @@ export const server = function (serv: Server) {
     const closed = once(serv._server, 'close' as any)
     serv._server.close()
     await closed
+    // players are saved when they leave
+    await savesDone()
   }
 }
 

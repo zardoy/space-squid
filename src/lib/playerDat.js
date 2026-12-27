@@ -179,6 +179,9 @@ async function save (player, ...args) {
   }
 }
 
+/** waits for the saves that are being written */
+const savesDone = () => Promise.allSettled([...saving.values()])
+
 async function saveNow (player, worldFolder, snakeCase, theFlattening, useInMemoryStorage) {
   if (worldFolder === undefined) {
     if (useInMemoryStorage) {
@@ -597,7 +600,7 @@ const getNewPlayerData = (player, snakeCase, theFlattening) => {
   return newUncompressedData
 }
 
-export { read, save, playerDefaults, getNewPlayerData }
+export { read, save, savesDone, playerDefaults, getNewPlayerData }
 
 /** players of servers without a world folder are remembered as long as the process runs */
 export const forgetPlayers = () => inMemoryStorage.clear()
