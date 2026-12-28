@@ -1,3 +1,5 @@
+export { chunkLead, orderChunks } from './chunkOrder'
+export { ChunkSender } from './chunkSender'
 export { generateSpiralMatrix } from './spiral'
 
 export class ViewRect {

@@ -19,7 +19,7 @@ import { isNoisePreset } from '../worldGenerations/presets'
 import { makeTemplateGenerator, getTemplateSpawnPoint } from '../worldGenerations/template'
 import { Vec3 } from 'vec3'
 import UserError from '../user_error'
-import { generateSpiralMatrix } from '../../utils'
+import { ChunkSender, chunkLead, generateSpiralMatrix, orderChunks } from '../../utils'
 import { longArrayToNumber, numberToLongArray, writeLevelDat } from '../../levelDat'
 import { getRenamedData } from '../../blockRenames'
 import { parseWorldSeed, seedFromLevelDat } from 'minecraft-worldgen/dist/rng/random'
@@ -801,9 +801,40 @@ export const player = function (player: Player, serv: Server, settings: Options)
     })
   }
 
-  const CHUNK_PREFETCH = 8
-  player.sendNearbyChunks = (viewDistance, group = false, abortSignal?: AbortSignal) => {
+  // a few at once, so a multi-worker generator (staged pipeline) has work for all its workers
+  const CHUNKS_AT_ONCE = 9
+  let chunkView = 0
+  const chunkSenders = new WeakMap<CustomWorld, ChunkSender<PCChunk>>()
+  const chunkSender = (world: CustomWorld) => {
+    let sender = chunkSenders.get(world)
+    if (!sender) {
+      sender = new ChunkSender<PCChunk>({
+        atOnce: CHUNKS_AT_ONCE,
+        load: async (x, z) => {
+          serv.abortSignal.throwIfAborted()
+          return await world.getColumn(x, z) as PCChunk
+        },
+        wanted: (x, z) => player.world === world && !player.loadedChunks[`${x},${z}`] &&
+          Math.abs(x - Math.floor(player.position.x / 16)) <= chunkView && Math.abs(z - Math.floor(player.position.z / 16)) <= chunkView,
+        send: async (x, z, column) => player.sendChunk(x, z, column),
+        release: (x, z) => {
+          if (player.world !== world || player.loadedChunks[`${x},${z}`]) return
+          // counted and given back: unloads the chunk unless another player has it
+          serv._finishPlayerChunkLoading(x, z, player)
+          serv._unloadPlayerChunk(x, z, player)
+        },
+      })
+      chunkSenders.set(world, sender)
+    }
+    return sender
+  }
+
+  player.sendNearbyChunks = async (viewDistance, group = false, abortSignal?: AbortSignal) => {
+    const now = performance.now()
+    const lead = chunkLead(player.lastPositionChunkUpdated, player.position, (now - (player.lastTimeChunkUpdated ?? now)) / 1000, viewDistance)
     player.lastPositionChunkUpdated = player.position
+    player.lastTimeChunkUpdated = now
+    chunkView = viewDistance
     const playerChunkX = Math.floor(player.position.x / 16)
     const playerChunkZ = Math.floor(player.position.z / 16)
 
@@ -812,43 +843,8 @@ export const player = function (player: Player, serv: Server, settings: Options)
       .filter(([x, z]) => Math.abs(x - playerChunkX) > viewDistance || Math.abs(z - playerChunkZ) > viewDistance)
       .forEach(([x, z]) => player._unloadChunk(x, z))
 
-    const todo = generateSpiralMatrix(viewDistance)
-      .map(t => ({
-        chunkX: playerChunkX + t[0],
-        chunkZ: playerChunkZ + t[1]
-      }))
-      .filter(({ chunkX, chunkZ }) => !player.loadedChunks[`${chunkX},${chunkZ}`])
-    // chunks are sent in spiral order, but generation of the next few is requested ahead of time so a multi-worker generator (staged pipeline) has work for all its workers
-    const ahead = new Map<number, Promise<PCChunk | undefined>>()
-    const request = (i: number) => {
-      let p = ahead.get(i)
-      if (!p && i < todo.length) {
-        p = Promise.resolve(player.world.getColumn(todo[i].chunkX, todo[i].chunkZ) as Promise<PCChunk>)
-        p.catch(() => {}) // reported when its turn comes
-        ahead.set(i, p)
-      }
-      return p
-    }
-    return todo.reduce((acc, { chunkX, chunkZ }, i) => {
-      const p = acc
-        .then(() => {
-          if (abortSignal?.aborted) return
-          serv.abortSignal.throwIfAborted()
-          for (let k = 1; k <= CHUNK_PREFETCH; k++) request(i + k)
-          const col = request(i)
-          ahead.delete(i)
-          return col
-        })
-        .then((column) => {
-          if (!column || abortSignal?.aborted) return
-          return player.sendChunk(chunkX, chunkZ, column)
-        })
-      return group ? p.then(() => sleep(5)) : p
-    }, Promise.resolve())
-  }
-
-  function sleep (ms = 0) {
-    return new Promise(resolve => setTimeout(resolve, ms))
+    const todo = orderChunks(generateSpiralMatrix(viewDistance), lead).map(([x, z]): [number, number] => [playerChunkX + x, playerChunkZ + z])
+    await chunkSender(player.world).sendAll(todo, group ? 5 : 0, abortSignal)
   }
 
   player.sendMap = () => {
@@ -982,6 +978,8 @@ declare global {
     looseProtocolMode: any
     /** @internal */
     lastPositionChunkUpdated: Vec3
+    /** `performance.now()` of `lastPositionChunkUpdated` */
+    lastTimeChunkUpdated?: number
     /** Global spawn and respawn point for every player */
     spawnPoint?: Vec3
     /** Parsed level.dat of the loaded world (only if worldFolder is specificed) */
@@ -1037,6 +1035,8 @@ declare global {
   interface Player {
     /** @internal */
     lastPositionChunkUpdated: Vec3
+    /** `performance.now()` of `lastPositionChunkUpdated` */
+    lastTimeChunkUpdated?: number
     /** @internal */
     sendingChunks: boolean
     sendingChunksAbortController?: AbortController
