@@ -1,4 +1,3 @@
-import { performance } from 'perf_hooks'
 import { Vec3 } from 'vec3'
 import { DX, DY, DZ, stateWith, type StateInfo } from '../redstone/blocks'
 import type { Circuit } from '../redstone/circuit'
