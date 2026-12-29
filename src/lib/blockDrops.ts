@@ -15,6 +15,8 @@ function dropCount (block: string) {
 export function blockDrops (serv: Server, block: Block, tool?: Item | null): Array<{ id: number, count?: number }> {
   const { mcData } = serv
   if (typeof mcData.blockLoot === 'undefined') return [{ id: serv.supportFeature('theFlattening') ? block.drops?.[0] as number : block.type }]
+  // signs, torches and heads on a wall, copper doors and others are not in that list
+  if (!mcData.blockLoot[block.name]) return [...new Set((block.drops ?? []) as number[])].filter(id => id).map(id => ({ id, count: 1 }))
   let enchants: { name: string; lvl: number }[] | undefined
   try {
     enchants = tool?.enchants
