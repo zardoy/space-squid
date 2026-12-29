@@ -191,6 +191,7 @@ export const server: ServerModule = async function (serv, options) {
   serv.overworld.generatorName = generation.name
   serv.overworld.strongholds = originalGenerator.strongholds
   serv.overworld.spawnPosition = originalGenerator.spawnPosition
+  serv.overworld.land = async (coords) => serv.overworldGeneratorOverride ? undefined : originalGenerator.land?.(coords)
   patchWorld(serv.overworld)
   dedupeGetColumn(serv.overworld)
   // ---- world registry (Multiverse-style): any number of worlds; each has an environment (= client dimension type) and a generator
@@ -280,6 +281,7 @@ export const server: ServerModule = async function (serv, options) {
     world.disposeGenerator = generator?.dispose
     world.strongholds = generator?.strongholds
     world.spawnPosition = generator?.spawnPosition
+    world.land = generator?.land
     world['height'] = opts.worldHeight
     dedupeGetColumn(world)
     world.seed = worldSeed
@@ -935,11 +937,28 @@ export interface WorldSpec {
   options?: Record<string, any>
 }
 
+/** The highest block of every column of some chunks: 256 values per chunk in the order z * 16 + x. */
+export interface LandFromAbove {
+  /** cx, cz of every chunk */
+  chunks: Int32Array
+  /** state id of the block */
+  states: Uint16Array
+  /** biome id there */
+  biomes: Uint16Array
+  /** y above the block, -32768 where there is none */
+  tops: Int16Array
+}
+
 export interface CustomWorld extends World {
   /** block positions (x, z) of the strongholds of this world, `limit` = first rings only (noise generator, overworld) */
   strongholds?: (limit?: number) => Promise<Array<[number, number]>>
   /** block x/z of the world spawn from the climate (noise generator, overworld; vanilla's spawn chunk) */
   spawnPosition?: () => Promise<{ x: number, z: number } | undefined>
+  /**
+   * What chunks (cx, cz of each) look like from above without generating them, for clients that draw land beyond the render distance (noise generator with
+   * workers, not in the nether). Chunks that were changed by players come out as they were generated.
+   */
+  land?: (coords: Int32Array) => Promise<LandFromAbove | undefined>
   /** releases the chunk generator (worker side caches) */
   disposeGenerator?: () => Promise<void>
   blockEntityData: Record<string, any>

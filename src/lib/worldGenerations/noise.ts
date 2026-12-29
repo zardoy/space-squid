@@ -5,12 +5,15 @@ import { parseWorldSeed } from 'minecraft-worldgen/dist/rng/random'
 import { ChunkData, InitInfo } from 'minecraft-worldgen/dist/worker/data'
 import { BUILTIN_RECIPES } from 'minecraft-worldgen/dist/recipe/builtin'
 import type { RecipeSpec } from 'minecraft-worldgen/dist/recipe/types'
+import type { LandFromAbove } from '../modules/world'
 import { ChunkSource, createChunkSource, WebWorkerFactory } from 'minecraft-worldgen/dist/worker/pool'
 
 const DIMENSIONS: Record<string, { settings: string }> = {
   overworld: { settings: 'minecraft:overworld' }, nether: { settings: 'minecraft:nether' }, end: { settings: 'minecraft:end' }
 }
 
+/** height of a column without any block, see LandFromAbove */
+const NO_LAND = -32768
 /** a light section of sky light 15 everywhere */
 const FULL_SKY = new Uint8Array(2048).fill(0xff)
 
@@ -276,6 +279,24 @@ function generation (options: any = {}) {
   /** releases the worker generator (and the pool when it was the last user) */
   /** block positions (x, z) of the strongholds (eyes of ender point to them); `limit`: only the first rings (nearest the origin first) */
   generateChunk.strongholds = async (limit?: number): Promise<Array<[number, number]>> => (dimension === 'overworld' ? (await getSource()).strongholds(limit) : [])
+  /**
+   * What chunks (`coords`: cx, cz of each) look like from above without generating them, for clients that draw land beyond the render distance.
+   * undefined in the Nether (its roof is all one would see), without workers or with an older minecraft-worldgen.
+   */
+  generateChunk.land = async (coords: Int32Array): Promise<LandFromAbove | undefined> => {
+    if (dimension === 'nether') return undefined
+    const source = await getSource()
+    if (!source.land) return undefined
+    const { coords: chunks, tops, blocks, biomes, palette } = await source.land(coords)
+    const ids = biomeIdsFor(source.info)
+    const stateIds = palette.map((name, i) => (i === 0 ? 0 : stateIdOfName(name)))
+    return {
+      chunks,
+      states: Uint16Array.from(blocks, block => stateIds[block]),
+      biomes: biomes.map(biome => ids[biome]),
+      tops: tops.map((top, i) => (stateIds[blocks[i]] === 0 ? NO_LAND : top + 1))
+    }
+  }
   /** block x/z of the world spawn from the climate (vanilla's spawn chunk); undefined outside the overworld or with an older minecraft-worldgen */
   generateChunk.spawnPosition = async (): Promise<{ x: number, z: number } | undefined> => {
     if (dimension !== 'overworld') return undefined
