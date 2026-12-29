@@ -1,7 +1,7 @@
 import chalk from 'chalk'
 import UserError from '../user_error'
 import { Vec3 } from 'vec3'
-import { Ctx } from '../command'
+import { Ctx, placeOf } from '../command'
 
 export const player = function (player: Player, serv: Server, { version }: Options) {
   player.handleCommand = async (str) => {
@@ -53,6 +53,7 @@ export const server = function (serv: Server, { version }: Options) {
 
   serv.commands.add({
     base: 'modpe',
+    commandBlock: false,
     info: 'for modpe commands',
     usage: '/modpe <params>',
     tab: ['text'],
@@ -79,6 +80,7 @@ export const server = function (serv: Server, { version }: Options) {
 
   serv.commands.add({
     base: 'bug',
+    commandBlock: false,
     info: 'to bug report',
     usage: '/bug',
     tab: [],
@@ -97,7 +99,7 @@ export const server = function (serv: Server, { version }: Options) {
       return str || false
     },
     action (sel, ctx) {
-      const arr = ctx.player ? serv.selectorString(sel, ctx.player.position, ctx.player.world) : serv.selectorString(sel)
+      const place = placeOf(ctx), arr = serv.selectorString(sel, place?.position, place?.world)
       if (ctx.player) ctx.player.chat(JSON.stringify(arr.map(a => a.id)))
       else serv.info(JSON.stringify(arr.map(a => a.id)))
     }
@@ -160,6 +162,7 @@ export const server = function (serv: Server, { version }: Options) {
 
   serv.commands.add({
     base: 'stop',
+    commandBlock: false,
     info: 'Stop the server',
     usage: '/stop',
     tab: [],
@@ -180,7 +183,7 @@ export const server = function (serv: Server, { version }: Options) {
       return params || false
     },
     action (params, ctx) {
-      const who = ctx.player ? ctx.player.username : 'Server'
+      const who = ctx.player ? ctx.player.username : ctx.source?.name ?? 'Server'
       serv.broadcast(`[${who}] ` + params)
       serv.info(`[CHAT]: [${who}] ` + params)
     }
@@ -196,7 +199,7 @@ export const server = function (serv: Server, { version }: Options) {
       return params || false
     },
     action (params, ctx) {
-      const who = ctx.player ? ctx.player.username : 'Server'
+      const who = ctx.player ? ctx.player.username : ctx.source?.name ?? 'Server'
       serv.broadcast(`* ${who} ` + params)
       serv.info(`* ${who} ` + params)
     }
@@ -300,6 +303,8 @@ export const server = function (serv: Server, { version }: Options) {
       return !fail
     })
 
+    // the nearest one is never in another world
+    if (type === 'near' && opt.world) sample = sample.filter(s => s.world === opt.world)
     if (type === 'near') sample.sort((a, b) => a.position.distanceTo(opt.pos) - b.position.distanceTo(opt.pos))
     else if (type === 'random') sample = shuffleArray(sample)
     else sample = sample.reverse() // Front = newest

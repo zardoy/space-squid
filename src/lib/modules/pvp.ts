@@ -1,3 +1,4 @@
+import { placeOf } from '../command'
 import { Vec3 } from 'vec3'
 
 import chalk from 'chalk'
@@ -133,7 +134,7 @@ export const server = function (serv: Server) {
           serv.getPlayer(sel).kill()
           serv.info(`Killed ${chalk.bold(sel)}`)
         } else {
-          const arr = serv.selectorString(sel)
+          const place = placeOf(ctx), arr = serv.selectorString(sel, place?.position, place?.world)
           if (arr.length === 0) throw new UserError('Could not find player')
           arr.forEach(entity => {
             entity.kill()
@@ -157,7 +158,7 @@ export const server = function (serv: Server) {
       return string.split(' ') // todo validate
     },
     action (data, ctx) {
-      const players = serv.getPlayers(data[0], ctx.player)
+      const players = serv.getPlayers(data[0], placeOf(ctx))
       for (const player of players) {
         player.takeDamage({ damage: +data[1], })
       }

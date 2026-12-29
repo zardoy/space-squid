@@ -1,3 +1,5 @@
+import { placeOf } from '../command'
+import UserError from '../user_error'
 import { skipMcPrefix } from '../utils'
 
 import { Vec3 } from 'vec3'
@@ -135,7 +137,6 @@ export const server = function (serv: Server) {
     info: 'to play sound for everyone',
     usage: '/playsoundforall <sound_name> [volume] [pitch]',
     tab: ['sound', 'number', 'number'],
-    onlyPlayer: true,
     op: true,
     parse (str) {
       const results = str.match(/([^ ]+)(?: ([^ ]+))?(?: ([^ ]+))?/)
@@ -147,8 +148,10 @@ export const server = function (serv: Server) {
       }
     },
     action (action, ctx) {
-      ctx.player.chat('Playing "' + action.sound_name + '" (volume: ' + action.volume + ', pitch: ' + action.pitch + ')')
-      serv.playSound(action.sound_name, ctx.player.world, ctx.player.position, { volume: action.volume, pitch: action.pitch })
+      const place = placeOf(ctx)
+      if (!place) throw new UserError('The console is nowhere')
+      ctx.player?.chat('Playing "' + action.sound_name + '" (volume: ' + action.volume + ', pitch: ' + action.pitch + ')')
+      serv.playSound(action.sound_name, place.world, place.position, { volume: action.volume, pitch: action.pitch })
     }
   })
 

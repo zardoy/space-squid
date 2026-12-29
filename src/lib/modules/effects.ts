@@ -1,3 +1,4 @@
+import { placeOf } from '../command'
 import { pascalCase } from 'change-case'
 import UserError from '../user_error'
 import { skipMcPrefix } from '../utils'
@@ -68,12 +69,11 @@ export const server = function (serv: Server, options: Options) {
     usage: '/effect <player> <effect> [seconds] [amplifier] [hideParticles]',
     tab: ['player', 'effect', 'number', 'number', 'boolean'],
     op: true,
-    onlyPlayer: true,
     parse (str) {
       return str.match(/(.+?) ([\d\w_]+)(?: (\d+|))?(?: (\d+))?(?: (true|false))?|.*? clear/) || false
     },
     action (params, ctx) {
-      const targets = ctx.player ? ctx.player.selectorString(params[1]) : serv.selectorString(params[1])
+      const targets = serv.selectorString(params[1], placeOf(ctx)?.position, placeOf(ctx)?.world)
       if (params[2] === 'clear') {
         targets.forEach(e => Object.keys(e.effects).forEach(effectId => {
           if (e.effects[effectId] !== null) e.removeEffect(effectId)

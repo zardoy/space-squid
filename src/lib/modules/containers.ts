@@ -47,8 +47,8 @@ export interface ContainerAccess {
   valid: () => boolean
   /** the slots now; the same array as before when nothing changed. Do not write into it */
   items: () => ReadonlyArray<Item | null>
-  /** no shulker boxes in shulker boxes */
-  accepts: (item: Item) => boolean
+  /** no shulker boxes in shulker boxes. Furnaces: only fuel in the slot for it, nothing in the one for what comes out */
+  accepts: (item: Item, slot?: number) => boolean
   /** writes a slot; players that look into the container see it */
   set: (slot: number, item: Item | null) => void
 }
@@ -73,7 +73,13 @@ export const server = (serv: Server, options: Options) => {
   }
 
   async function describe (world: any, pos: Vec3): Promise<ContainerRef | undefined> {
-    const block = await world.getBlock(pos)
+    // both halves of a chest
+    for (const [dx, dz] of [[0, 0], ...Object.values(HORIZONTAL)]) if ((dx || dz ? (pos.x + dx) >> 4 !== pos.x >> 4 || (pos.z + dz) >> 4 !== pos.z >> 4 : true)) await world.getColumnAt(pos.offset(dx, 0, dz))
+    return describeLoaded(world, pos)
+  }
+  const loadedBlock = (world: any, pos: Vec3) => world.getLoadedColumnAt(pos)?.getBlock(new Vec3(pos.x & 15, pos.y, pos.z & 15))
+  function describeLoaded (world: any, pos: Vec3): ContainerRef | undefined {
+    const block = loadedBlock(world, pos)
     const kind = block && kindOf(block.name)
     if (!kind) return undefined
     const partSize = SIZES[kind]
@@ -87,7 +93,7 @@ export const server = (serv: Server, options: Options) => {
         // before 1.13 there is no chest type: a neighbour chest of the same block makes it double, the one with the lower coordinate is the first half
         for (const [dx, dz] of Object.values(HORIZONTAL)) {
           const n = pos.offset(dx, 0, dz)
-          if ((await world.getBlock(n))?.type === block.type) {
+          if (loadedBlock(world, n)?.type === block.type) {
             parts = n.x + n.z < pos.x + pos.z || (n.x + n.z === pos.x + pos.z && n.x < pos.x) ? [n, pos.clone()] : [pos.clone(), n]
             break
           }
@@ -215,12 +221,17 @@ export const server = (serv: Server, options: Options) => {
   serv.containerAt = async (world, pos) => {
     const ref = await describe(world, pos)
     if (!ref || ref.kind === 'ender_chest') return undefined
-    const entities: any[] = []
     for (const p of ref.parts) {
       if (!await world.getColumnAt(p)) return undefined
       await store.unpackLoot(world, p, ref.partSize)
-      entities.push(await store.entityAt(world, p, ref.blockName))
     }
+    return serv.loadedContainerAt(world, pos)
+  }
+  serv.loadedContainerAt = (world, pos) => {
+    const ref = describeLoaded(world, pos)
+    if (!ref || ref.kind === 'ender_chest' || !ref.parts.every(p => world.getLoadedColumnAt(p))) return undefined
+    const entities: any[] = ref.parts.map(p => store.loadedEntityAt(world, p, ref.blockName))
+    if (entities.some(entity => entity.LootTable)) return undefined
     // every write makes a new list of items
     let lists: any[] | undefined, items: Array<Item | null> = []
     return {
@@ -231,7 +242,7 @@ export const server = (serv: Server, options: Options) => {
       items () {
         if (!lists || entities.some((entity, i) => entity.Items !== lists![i])) {
           lists = entities.map(entity => entity.Items)
-          items = entities.flatMap(entity => store.readSlots(entity, ref.partSize))
+          items = entities.flatMap(entity => store.slotsOf(entity, ref.partSize))
         }
         return items
       },
@@ -243,6 +254,12 @@ export const server = (serv: Server, options: Options) => {
         for (const viewer of seen) viewer.refresh(slot, item)
       }
     }
+  }
+  serv.containerPower = (world, pos) => {
+    const container = serv.furnaceAt(world, pos) ?? serv.loadedContainerAt(world, pos)
+    if (!container) return 0
+    const items = container.items(), full = items.reduce((sum, item) => sum + (item ? item.count / (item.stackSize || 64) : 0), 0)
+    return full ? Math.floor(full / container.size * 14) + 1 : 0
   }
 
   // ----------------------------------------------------------------- breaking
@@ -389,6 +406,10 @@ declare global {
      * Nothing when there is none. Ask again after a while, or when it is not `valid` any more: a chest can become a double one.
      */
     containerAt: (world: any, pos: Vec3) => Promise<ContainerAccess | undefined>
+    /** `containerAt` for chunks that are loaded, without waiting. Nothing also for a chest whose loot nobody has seen yet, `containerAt` makes that */
+    loadedContainerAt: (world: any, pos: Vec3) => ContainerAccess | undefined
+    /** @internal what a comparator reads from it: 0 to 15 */
+    containerPower: (world: any, pos: Vec3) => number
     /** @internal */
     containerBroken: (world: any, pos: Vec3, blockName: string, props: Record<string, any>, drop: boolean, collect?: Item[]) => Promise<void>
   }

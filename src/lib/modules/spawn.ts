@@ -1,3 +1,4 @@
+import { placeOf } from '../command'
 import UUID from 'uuid-1345'
 import { skipMcPrefix } from '../utils'
 import { Vec3 } from 'vec3'
@@ -149,25 +150,24 @@ export const server = function (serv: Server, options: Options) {
   serv.commands.add({
     base: 'summon',
     info: 'Summon an entity',
-    usage: '/summon <entity_name>',
-    onlyPlayer: true,
-    tab: ['entity'],
+    usage: '/summon <entity_name> [x] [y] [z]',
+    tab: ['entity', 'blockX', 'blockY', 'blockZ'],
     op: true,
-    action (name, ctx) {
+    parse (str) {
+      const args = str.trim().split(/\s+/)
+      return args[0] && (args.length === 1 || args.length === 4) && args
+    },
+    action ([name, ...coordinates], ctx) {
+      const place = placeOf(ctx)
+      if (!place && !coordinates.length) throw new UserError('The console has to say where: /summon <entity_name> <x> <y> <z>')
       if (Object.keys(serv.entities).length > options['max-entities']) { throw new UserError('Too many mobs !') }
       const entity = entitiesByName[skipMcPrefix(name)]
-      if (!entity) {
-        return 'No entity named ' + name
-      }
-      if (livingEntityTypes.has(entity.type)) {
-        serv.spawnMob(entity.id, ctx.player.world, ctx.player.position, {
-          velocity: new Vec3((Math.random() - 0.5) * 10, Math.random() * 10 + 10, (Math.random() - 0.5) * 10)
-        })
-      } else {
-        serv.spawnObject(entity.id, ctx.player.world, ctx.player.position, {
-          velocity: new Vec3((Math.random() - 0.5) * 10, Math.random() * 10 + 10, (Math.random() - 0.5) * 10)
-        })
-      }
+      if (!entity) throw new UserError('No entity named ' + name)
+      const origin = place?.position ?? new Vec3(0, 128, 0)
+      const position = coordinates.length ? new Vec3(...(['x', 'y', 'z'] as const).map((axis, i) => serv.posFromString(coordinates[i], origin[axis])) as [number, number, number]) : origin
+      serv[livingEntityTypes.has(entity.type) ? 'spawnMob' : 'spawnObject'](entity.id, place?.world ?? serv.overworld, position, {
+        velocity: coordinates.length ? new Vec3(0, 0, 0) : new Vec3((Math.random() - 0.5) * 10, Math.random() * 10 + 10, (Math.random() - 0.5) * 10)
+      })
     }
   })
 

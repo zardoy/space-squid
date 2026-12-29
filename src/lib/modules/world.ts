@@ -18,6 +18,7 @@ import { fixSetBiome } from '../worldGenerations/biomeFix'
 import { isNoisePreset } from '../worldGenerations/presets'
 import { makeTemplateGenerator, getTemplateSpawnPoint } from '../worldGenerations/template'
 import { Vec3 } from 'vec3'
+import { placeOf } from '../command'
 import UserError from '../user_error'
 import { ChunkSender, chunkLead, generateSpiralMatrix, orderChunks } from '../../utils'
 import { longArrayToNumber, numberToLongArray, writeLevelDat } from '../../levelDat'
@@ -399,6 +400,7 @@ export const server: ServerModule = async function (serv, options) {
     const after = column.getBlock(local)
     world.saveAt(at)
     serv.blockData.update(world, at, cause)
+    serv.blockUpdates.changed(world, at, before.stateId, stateId)
     tell(() => (world as any)._emitBlockUpdate(before, after, at))
   }
 
@@ -407,8 +409,6 @@ export const server: ServerModule = async function (serv, options) {
       .filter(p => p.world === world)
       .forEach(player => player.sendBlock(position, stateId))
     await serv.writeBlock(world, position, stateId, cause)
-    if (stateId === 0) serv.notifyNeighborsOfStateChange(world, position, serv.tickCount, serv.tickCount, true)
-    else serv.updateBlock(world, position, serv.tickCount, serv.tickCount, true)
   }
 
   if (serv.supportFeature('theFlattening')) {
@@ -463,6 +463,7 @@ export const server: ServerModule = async function (serv, options) {
   serv.commands.add({
     base: 'changeworld',
     info: 'to change world',
+    commandBlock: false,
     usage: '/changeworld <world> (overworld | nether | end | any world created with /mv create)',
     tab: ['world'],
     onlyPlayer: true,
@@ -520,48 +521,22 @@ export const server: ServerModule = async function (serv, options) {
   serv.commands.add({
     // temp
     base: 'setdata',
-    info: 'Set entity data - for testing',
-    usage: '/setdata',
+    info: 'Set the command of a command block',
+    usage: '/setdata <x> <y> <z> <command>',
     op: true,
     tab: [
       'blockX', 'blockY', 'blockZ'
     ],
-    parse (string, ctx) {
-      return string.split(' ')
+    parse (string) {
+      const args = string.trim().split(' ')
+      return args.length > 3 && args
     },
-    async action (data, ctx) {
-      const [blockX, blockY, blockZ, ..._data] = data
-      const dataString = _data.join(' ')
-      const pos = new Vec3(+blockX, +blockY, +blockZ)
-      const block = await ctx.player!.world.getBlock(pos)
-      if (block.name !== 'command_block') return
-      const key = `${pos.x},${pos.y},${pos.z}`
-      //@ts-ignore
-      const { blockEntities, setBlock } = await ctx.player!.world.getColumnAt(pos)
-      blockEntities[key] ??= {
-        name: '',
-        value: {}
-      }
-      blockEntities[key].value ??= {
-        id: { type: 'string', value: 'command_block' },
-        Command: { type: 'string', value: '' },
-        auto: { type: 'byte', value: 0 },
-        powered: { type: 'byte', value: 0 },
-        conditionMet: { type: 'byte', value: 0 },
-        UpdateLastExecution: { type: 'byte', value: 0 },
-        LastExecution: { type: 'long', value: 0 },
-        LastOutput: { type: 'string', value: '' },
-        TrackOutput: { type: 'byte', value: 0 },
-        SuccessCount: { type: 'int', value: 0 },
-        CustomName: { type: 'string', value: '' },
-        color: { type: 'string', value: 'white' },
-        x: { type: 'int', value: pos.x },
-        y: { type: 'int', value: pos.y },
-        z: { type: 'int', value: pos.z },
-      }
-      blockEntities[key].value.Command = { type: 'string', value: dataString }
-      ctx.player!.world.blockEntityData[key] = blockEntities[key]
-    },
+    action ([x, y, z, ...command], ctx) {
+      const { world, position } = placeOf(ctx) ?? { world: serv.overworld, position: new Vec3(0, 128, 0) }
+      const pos = new Vec3(serv.posFromString(x, position.x), serv.posFromString(y, position.y), serv.posFromString(z, position.z)).floored()
+      if (!serv.commandBlocks.set(world, pos, { command: command.join(' ') })) throw new UserError(`There is no command block at ${pos.x}, ${pos.y}, ${pos.z}`)
+      return 'The command is set'
+    }
   })
 
   if (!worldFolder) {

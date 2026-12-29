@@ -8,6 +8,9 @@ Breaking a container drops its items (not in creative); the other half of a doub
 
 API: `serv.openContainer(player, world, pos)`, `serv.containers` (`entityAt`, `readSlots`, `itemsOf`, `setSlot`, `setLootTable`, ...).
 
+To read or change what is in one, use `await serv.containerAt(world, pos)`, or `serv.loadedContainerAt(world, pos)` without waiting when the chunk is loaded: `items()`, `set(slot, item)`,
+`accepts(item, slot)`, `size`. `serv.furnaceAt(world, pos)` is the same for furnaces. Players who look into it, comparators and hoppers see the change. Hoppers and droppers move items, see [redstone.md](redstone.md).
+
 ## Loot
 
 A container with a `LootTable` (and optional `LootTableSeed`) generates its loot when it is opened or broken, like vanilla: unopened chests of vanilla worlds work, the same seed gives the same loot.

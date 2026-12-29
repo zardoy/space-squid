@@ -1,12 +1,14 @@
 import UserError from '../user_error'
 import { blockMatchesArgument, parseBlockArgument } from '../blockArgument'
 import { splitCommandArgs } from '../commandArgs'
+import { placeOf, type Ctx } from '../command'
+import { parseSnbt } from '../snbt'
 import type { BlockCause } from './blockData'
 
 import { Vec3 } from 'vec3'
 
 export const player = function (player: Player, serv: Server) {
-  player.changeBlock = async (position, stateId, blockData, notify = true, cause = { player }) => {
+  player.changeBlock = async (position, stateId, blockData, _notify = true, cause = { player }) => {
     if (serv.blacklistedBlocks && serv.blacklistedBlocks.has(serv.mcData.blocks[stateId]?.name)) {
       return
     }
@@ -26,11 +28,6 @@ export const player = function (player: Player, serv: Server) {
     await serv.writeBlock(player.world, position, stateId, cause)
     if (blockData) {
       await player.world.setBlockData(position, blockData)
-    }
-
-    if (notify) {
-      if (stateId === 0) serv.notifyNeighborsOfStateChange(player.world, position, serv.tickCount, serv.tickCount, true)
-      else serv.updateBlock(player.world, position, serv.tickCount, serv.tickCount, true)
     }
 
     if (player.debugDigChunkUpdate) {
@@ -88,10 +85,8 @@ export const server = function (serv: Server, { version }: Options) {
   const postFlatenning = serv.supportFeature('theFlattening')
 
   /** world and origin for relative (~) coordinates: the player's, or the overworld at 0 128 0 from the console */
-  const commandWorld = (ctx: { player?: Player }) => ({
-    world: ctx.player ? ctx.player.world : serv.overworld,
-    origin: ctx.player ? ctx.player.position : new Vec3(0, 128, 0)
-  })
+  const commandWorld = (ctx: Ctx<false>) => ({ world: serv.overworld, position: new Vec3(0, 128, 0), ...pick(placeOf(ctx)) })
+  const pick = (place?: { world: any, position: Vec3 }) => place && { world: place.world, position: place.position }
   const parsePosition = (args: string[], origin: Vec3) => {
     const axes = ['x', 'y', 'z'] as const
     const coords = args.map((value, i) => serv.posFromString(value, origin[axes[i]!]))
@@ -105,7 +100,7 @@ export const server = function (serv: Server, { version }: Options) {
     const meta = data && /^\d+$/.test(data) ? +data : 0
     return { ...parsed, stateId: parsed.block.id << 4 | meta }
   }
-  const placeBlock = async (world, position: Vec3, stateId: number, mode: string) => {
+  const placeBlock = async (world, position: Vec3, stateId: number, mode: string, many = false) => {
     const old = await world.getBlockStateId(position)
     if (mode === 'keep' && old !== 0) return false
     if (old === stateId) return false
@@ -113,7 +108,12 @@ export const server = function (serv: Server, { version }: Options) {
       const oldBlock = postFlatenning ? mcData.blocksArray.find(b => old >= b.minStateId && old <= b.maxStateId) : blocks[old >> 4]
       if (oldBlock) serv.dropItem?.(world, position.offset(0.5, 0.5, 0.5), oldBlock.name)
     }
-    await serv.setBlock(world, position, stateId)
+    const circuit = many ? serv.blockUpdates.in(world) : undefined
+    if (circuit) {
+      // one packet for all of them at the end of the tick, and not one for each
+      await serv.writeBlock(world, position, stateId)
+      circuit.show(position.x, position.y, position.z)
+    } else await serv.setBlock(world, position, stateId)
     return true
   }
 
@@ -121,7 +121,7 @@ export const server = function (serv: Server, { version }: Options) {
     base: 'setblock',
     info: 'set a block at a position',
     usage: postFlatenning
-      ? '/setblock <x> <y> <z> <block>[property=value,...] [replace|keep|destroy]'
+      ? '/setblock <x> <y> <z> <block>[property=value,...][{Command:"...",auto:1b}] [replace|keep|destroy]'
       : '/setblock <x> <y> <z> <block> [data] [replace|keep|destroy]',
     op: true,
     tab: postFlatenning
@@ -133,15 +133,24 @@ export const server = function (serv: Server, { version }: Options) {
       return args
     },
     async action (args, ctx) {
-      const { world, origin } = commandWorld(ctx)
+      const { world, position: origin } = commandWorld(ctx)
       const position = parsePosition(args.slice(0, 3), origin)
       const rest = args.slice(4)
       const data = !postFlatenning && rest[0] && /^\d+$/.test(rest[0]) ? rest.shift() : undefined
       const mode = rest[0] ?? 'replace'
       if (!['replace', 'keep', 'destroy'].includes(mode)) throw new UserError(`Unknown mode "${mode}" (replace, keep, destroy)`)
-      const { stateId } = parseBlock(args[3]!, data)
-      const changed = await placeBlock(world, position, stateId, mode)
-      return changed ? `Changed the block at ${position.x}, ${position.y}, ${position.z}` : 'Could not set the block'
+      // block data comes after the name: command blocks take theirs from it
+      const [, name, nbt] = /^([^{]*)(\{.*\})?$/s.exec(args[3]!) ?? [, args[3]!]
+      const { stateId, block } = parseBlock(name!, data)
+      const values = nbt ? parseSnbt(nbt) : undefined
+      let changed = await placeBlock(world, position, stateId, mode)
+      if (values && block.name.endsWith('command_block') && (changed || mode === 'replace')) {
+        changed = serv.commandBlocks.set(world, position, {
+          ...values.Command !== undefined && { command: String(values.Command) }, ...values.auto !== undefined && { auto: !!values.auto }
+        }) || changed
+      }
+      if (!changed) throw new UserError('Could not set the block')
+      return `Changed the block at ${position.x}, ${position.y}, ${position.z}`
     }
   })
 
@@ -158,7 +167,7 @@ export const server = function (serv: Server, { version }: Options) {
     },
     action (params, ctx) {
       if (ctx.player) ctx.player.setBlockAction(new Vec3(+params[1], +params[2], +params[3]).floored(), +params[4], Number(params[5]))
-      else serv.setBlockAction(serv.overworld, new Vec3(+params[1], +params[2], +params[3]).floored(), +params[4], Number(params[5]))
+      else serv.setBlockAction(commandWorld(ctx).world, new Vec3(+params[1], +params[2], +params[3]).floored(), +params[4], Number(params[5]))
     }
   })
 
@@ -175,7 +184,7 @@ export const server = function (serv: Server, { version }: Options) {
       return args
     },
     async action (args, ctx) {
-      const { world, origin } = commandWorld(ctx)
+      const { world, position: origin } = commandWorld(ctx)
       const from = parsePosition(args.slice(0, 3), origin)
       const to = parsePosition(args.slice(3, 6), origin)
       const { stateId } = parseBlock(args[6]!)
@@ -196,11 +205,12 @@ export const server = function (serv: Server, { version }: Options) {
             if (!edge && mode === 'hollow') target = 0
             if (!edge && mode === 'outline') continue
             if (filter && !blockMatchesArgument(mcData, filter, await world.getBlockStateId(position))) continue
-            if (await placeBlock(world, position, target, mode === 'keep' ? 'keep' : mode === 'destroy' ? 'destroy' : 'replace')) changes++
+            if (await placeBlock(world, position, target, mode === 'keep' ? 'keep' : mode === 'destroy' ? 'destroy' : 'replace', true)) changes++
           }
         }
       }
-      return changes ? `Successfully filled ${changes} block(s)` : 'No blocks were filled'
+      if (!changes) throw new UserError('No blocks were filled')
+      return `Successfully filled ${changes} block(s)`
     }
   })
 
@@ -229,7 +239,7 @@ export const server = function (serv: Server, { version }: Options) {
       return args
     },
     async action (args, ctx) {
-      const { world, origin } = commandWorld(ctx)
+      const { world, position: origin } = commandWorld(ctx)
       const position = parsePosition(args.slice(0, 3), origin)
       const expected = parseBlock(args[3]!)
       const actual = await world.getBlockStateId(position)

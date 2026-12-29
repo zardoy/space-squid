@@ -1,3 +1,4 @@
+import { placeOf } from '../command'
 import UserError from '../user_error'
 import { skipMcPrefix } from '../utils'
 import PrismarineItem from 'prismarine-item'
@@ -76,7 +77,7 @@ export const server = function (serv: Server, { version }: Options) {
       const gamemodesReverse = Object.assign({}, ...Object.entries(gamemodes).map(([k, v]) => ({ [v]: k })))
       const gamemode = gamemodes[str[1]] || parseInt(str[1], 10)
       const mode = !isNaN(parseInt(str[1], 10)) ? gamemodesReverse[parseInt(str[1], 10)] : str[1]
-      const plyrs = serv.getPlayers(target ?? '@s', ctx.player)
+      const plyrs = serv.getPlayers(target ?? '@s', placeOf(ctx))
       if (ctx.player) {
         if (plyrs.length > 0) {
           plyrs.forEach(plyr => plyr.setGameMode(gamemode))
@@ -132,7 +133,7 @@ export const server = function (serv: Server, { version }: Options) {
     parse (_args, ctx) {
       const args = _args.split(' ')
       if (args[0] === '') return false
-      const players = serv.getPlayers(args[0], ctx.player)
+      const players = serv.getPlayers(args[0], placeOf(ctx))
       if (players.length < 1) throw new UserError('Player not found')
       if (args[2] && !args[2].match(/\d/)) throw new UserError('Count must be numerical')
       return {
@@ -178,7 +179,7 @@ export const server = function (serv: Server, { version }: Options) {
       const enchantment = mcData.enchantmentsByName[skipMcPrefix(args[1])]
       if (!enchantment) throw new UserError('No such enchantment')
       if (args[2] && (parseInt(args[2]) > enchantment.maxLevel || parseInt(args[2]) < 1)) throw new UserError(`Level ${args[2]} is not supported by that enchantment`)
-      const players = serv.getPlayers(args[0], ctx.player)
+      const players = serv.getPlayers(args[0], placeOf(ctx))
       if (!players.length) throw new UserError('No players found')
       return {
         players,
@@ -212,7 +213,7 @@ export const server = function (serv: Server, { version }: Options) {
       let players = [] as Player[]
       const [playersArg, item, count] = string.split(' ')
       if (playersArg) {
-        players = serv.getPlayers(playersArg, ctx.player)
+        players = serv.getPlayers(playersArg, placeOf(ctx))
       } else if (ctx.player) {
         players = [ctx.player]
       }
@@ -246,9 +247,9 @@ export const server = function (serv: Server, { version }: Options) {
       return str.match(/^([\w\d]+) (.+)$/) || false
     },
     action ([target, message], ctx) {
-      const players = serv.getPlayers(target, ctx.player)
+      const players = serv.getPlayers(target, placeOf(ctx))
       if (players.length < 1) throw new UserError('Player not found')
-      players.forEach(player => player.chat(`from ${ctx.player?.username ?? 'server'}: ${message}`))
+      players.forEach(player => player.chat(`from ${ctx.player?.username ?? ctx.source?.name ?? 'server'}: ${message}`))
     }
   })
 
@@ -264,7 +265,7 @@ export const server = function (serv: Server, { version }: Options) {
       return { target: match[1], mode: match[2], rest: match[3] ?? '' }
     },
     action ({ target, mode, rest }, ctx) {
-      const players = serv.getPlayers(target, ctx.player)
+      const players = serv.getPlayers(target, placeOf(ctx))
       if (players.length < 1) throw new UserError('Player not found')
 
       const action = mode.toLowerCase()

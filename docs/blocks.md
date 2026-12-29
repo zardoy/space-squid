@@ -77,3 +77,13 @@ world.getLoadedColumnAt(position).getBlockStateId(local) // stateId
 ```
 
 The world tells its listeners in the same moment (`world.on('blockUpdate', (before, after) => …)`). Blocks that a listener sets are written at once too, but their events come after the current one, so they can set off each other as long as they like.
+
+## When a block or its neighbour changes
+
+```ts
+serv.onBlockUpdate('copper_grate', (world, block) => {
+  // on the next tick after this block, or one of the six next to it, has changed. The chunk is loaded
+})
+```
+
+Several changes at once are one call, so read the world as it is and do not count the calls. It is not called for blocks at the edge of the loaded area until the chunk next to them is loaded. See [redstone.md](redstone.md) for power.

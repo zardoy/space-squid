@@ -26,6 +26,7 @@ function setup () {
       if (str === '~') return pos
       return parseFloat(str.slice(1)) + pos
     },
+    blockUpdates: { in: () => undefined },
     setBlock: async (w, p: Vec3, s: number) => w.setBlockStateId(p, s),
     dropItem: (_w, _p, name: string) => { drops.push(name) }
   } as any
@@ -54,7 +55,7 @@ test('/setblock takes block states, relative coordinates and the minecraft: pref
 test('/setblock keep, destroy, and errors that say what is wrong', async () => {
   const { run, at, state, drops } = setup()
   await run('setblock 1 2 3 stone')
-  expect(await run('setblock 1 2 3 dirt keep')).toEqual({ success: 'Could not set the block' })
+  await expect(run('setblock 1 2 3 dirt keep')).rejects.toThrow('Could not set the block')
   expect(at(1, 2, 3)).toBe(state('stone'))
   await run('setblock 1 2 3 dirt destroy')
   expect(at(1, 2, 3)).toBe(state('dirt'))

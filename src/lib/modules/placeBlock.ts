@@ -4,6 +4,7 @@ import { Vec3 } from 'vec3'
 import { Item } from 'prismarine-item'
 import type { IndexedBlock } from 'minecraft-data'
 import { withCount } from '../windowClicks'
+import { SIDES } from '../redstone/blocks'
 import type { CustomWorld } from './world'
 
 const materialToSound = {
@@ -31,6 +32,18 @@ function soundGroupOf (block: { name: string, material?: string }): string {
   return 'stone'
 }
 
+const BACK = { north: 'south', south: 'north', west: 'east', east: 'west', up: 'down', down: 'up' }
+/** where a block looks that can also look up and down. The others look at the player: `facing` */
+function facingOf (name: string, direction: number, facing: string, pitch: number) {
+  // it points into the block that was clicked
+  if (name === 'hopper') return direction < 2 ? 'down' : BACK[SIDES[direction]]
+  const looksAtPlayer = /^((sticky_)?piston|dispenser|dropper|barrel|(chain_|repeating_)?command_block)$/.test(name)
+  if (!looksAtPlayer && name !== 'observer') return facing
+  // 256 are a full turn, more than 45 degrees up or down
+  const side = pitch > 32 ? 'up' : pitch < -32 ? 'down' : facing
+  return looksAtPlayer ? side : BACK[side]
+}
+
 export const server = (serv: Server, { version }: Options) => {
   const mcData = serv.mcData
 
@@ -52,7 +65,7 @@ export const server = (serv: Server, { version }: Options) => {
       properties: {
         rotation: Math.floor(angle / 22.5 + 0.5) & 0xF,
         axis: directionToAxis[direction],
-        facing: directionToFacing[Math.floor(angle / 90 + 0.5) & 0x3],
+        facing: facingOf(item.name, direction, directionToFacing[Math.floor(angle / 90 + 0.5) & 0x3], player.pitch ?? 0),
         half,
         waterlogged: (await world.getBlock(placedPosition)).type === mcData.blocksByName.water.id
       }
@@ -159,7 +172,7 @@ export const server = (serv: Server, { version }: Options) => {
   const { blocksArray: blocks } = serv.mcData
   // todo use map for speed
   // doors/gates opening/closing
-  const blocksWithOpenState = blocks.filter(b => ['_door', '_gate', '_trapdoor'].some(predicate => b.name.endsWith(predicate))).map((b) => b.name)
+  const blocksWithOpenState = blocks.filter(b => ['_door', '_gate', '_trapdoor'].some(predicate => b.name.endsWith(predicate)) && !/^iron_/.test(b.name)).map((b) => b.name)
   for (const block of blocksWithOpenState) {
     serv.onBlockInteraction(block, ({ block, player }) => {
       const thisBlock = block
@@ -176,19 +189,6 @@ export const server = (serv: Server, { version }: Options) => {
       toggleDoorState(block.position)
       if (block.getProperties().half) {
         toggleDoorState(block.position.offset(0, block.getProperties().half === 'upper' ? -1 : 1, 0))
-      }
-      return true
-    })
-  }
-
-  const commandBlocks = blocks.filter(b => b.name.endsWith('command_block')).map((b) => b.name)
-  for (const block of commandBlocks) {
-    serv.onBlockInteraction(block, ({ block, player }) => {
-      const { Command } = serv.getCommandBlockData(block) ?? {}
-      if (Command) {
-        player.chat(Command)
-      } else {
-        player.chat('No entity data')
       }
       return true
     })
@@ -259,7 +259,11 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     else if (direction === 1) half = 'bottom'
 
     const placed = await serv.blockFromItem({ item: heldItem, player, world: player.world, direction, angle, half, directionVector, referencePosition, placedPosition })
-    if (!placed) return
+    if (!placed) {
+      // the client shows it already
+      if (heldItem.name in serv.mcData.blocksByName || heldItem.name === 'redstone') player.sendBlock(placedPosition, (await player.world.getBlock(placedPosition)).stateId!)
+      return
+    }
     const { block: newBlock, stateId } = placed
 
     if (serv.isBlockAllowed && !serv.isBlockAllowed(placedPosition, newBlock.id, { player, type: 'placeBlock' })) {

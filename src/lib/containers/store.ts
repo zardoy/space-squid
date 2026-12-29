@@ -24,7 +24,11 @@ export interface ContainerStore {
   keyOf (pos: { x: number, y: number, z: number }): string
   /** the block entity (field map) of a position, created when `create` (block name) is given */
   entityAt (world: any, pos: Vec3, create?: string): Promise<any | undefined>
+  /** the same in a loaded chunk, at once */
+  loadedEntityAt (world: any, pos: Vec3, create?: string): any | undefined
   removeEntity (world: any, pos: Vec3): Promise<any | undefined>
+  /** `readSlots` that remembers what it has read. Do not write into it */
+  slotsOf (entity: any, size: number): ReadonlyArray<Item | null>
   readSlots (entity: any, size: number): Array<Item | null>
   writeSlots (entity: any, slots: Array<Item | null>): void
   itemToNbt (item: Item, slot: number): any
@@ -65,12 +69,18 @@ export function createContainerStore (serv: Server, options: Options): Container
     getItemTag: id => gameData.itemTag(id)
   }
 
+  /** every write makes a new list */
+  const read = new WeakMap<object, { list: any, slots: Array<Item | null> }>()
   const store: ContainerStore = {
     gameData,
     keyOf,
 
     async entityAt (world, pos, create) {
-      const column: any = await world.getColumnAt(pos)
+      await world.getColumnAt(pos)
+      return store.loadedEntityAt(world, pos, create)
+    },
+    loadedEntityAt (world, pos, create) {
+      const column: any = world.getLoadedColumnAt(pos)
       if (!column) return undefined
       column.blockEntities ??= {}
       const key = keyOf(pos)
@@ -120,6 +130,13 @@ export function createContainerStore (serv: Server, options: Options): Container
       return !tag ? new ItemClass(def.id, count) : new ItemClass(def.id, count, 0, tag)
     },
 
+    slotsOf (entity, size) {
+      const known = read.get(entity)
+      if (known && known.list === entity.Items && known.slots.length === size) return known.slots
+      const slots = store.readSlots(entity, size)
+      read.set(entity, { list: entity.Items, slots })
+      return slots
+    },
     readSlots (entity, size) {
       const slots: Array<Item | null> = new Array(size).fill(null)
       for (const nbtItem of entity?.Items?.value?.value ?? []) {
@@ -175,6 +192,7 @@ export function createContainerStore (serv: Server, options: Options): Container
       delete entity.LootTable
       delete entity.LootTableSeed
       world.saveAt?.(pos)
+      serv.blockUpdates.contents(world, pos)
       return true
     },
 
@@ -199,6 +217,7 @@ export function createContainerStore (serv: Server, options: Options): Container
       raw.sort((a, b) => a.Slot.value - b.Slot.value)
       entity.Items = raw.length ? { type: 'list', value: { type: 'compound', value: raw } } : { type: 'list', value: { type: 'end', value: [] } }
       world.saveAt?.(pos)
+      serv.blockUpdates.contents(world, pos)
     },
 
     async setSlot (world, pos, blockName, size, slot, item) {

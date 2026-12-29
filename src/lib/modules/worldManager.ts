@@ -81,6 +81,7 @@ export const server = function (serv: Server) {
 
   serv.commands.add({
     base: 'mv',
+    commandBlock: false,
     info: 'Multiverse-style world management',
     usage: '/mv <create|list|info|who|tp|remove> ...',
     tab: ['mvAction', 'mvTarget', 'mvEnvironment'],
@@ -97,6 +98,7 @@ export const server = function (serv: Server) {
   for (const sub of ['create', 'list', 'info', 'who', 'tp', 'remove']) {
     serv.commands.add({
       base: 'mv' + sub,
+      commandBlock: false,
       info: `/mv ${sub}`,
       usage: `/mv${sub} ...`,
       tab: sub === 'create' ? ['text', 'worldEnvironment'] : sub === 'list' ? [] : ['world'],

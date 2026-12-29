@@ -1,3 +1,4 @@
+import { placeOf } from '../command'
 import { Vec3 } from 'vec3'
 import UserError from '../user_error'
 
@@ -13,8 +14,7 @@ export const server = (serv: Server) => {
       return str.match(/^(((.* )?~?-?\d* ~?-?\d* ~?-?\d*)|(.+ .+))$/) ? str.split(' ') : false
     },
     action (args, ctx) {
-      // todo use position of command block
-      const selectorString = ctx.player ? ctx.player.selectorString : serv.selectorString
+      const place = placeOf(ctx), selectorString = (str: string) => serv.selectorString(str, place?.position, place?.world)
       if (args.length === 2) {
         const entitiesFrom = selectorString(args[0])
         const entityTo = selectorString(args[1])[0]
@@ -26,9 +26,10 @@ export const server = (serv: Server) => {
         const entitiesFrom = args.length === 3 ? [ctx.player!] : selectorString(args[0])
         const posArgs = args.length === 3 ? args : args.slice(1)
         for (const e of entitiesFrom) {
-          let x = serv.posFromString(posArgs[0], e.position.x)
-          let y = serv.posFromString(posArgs[1], e.position.y)
-          let z = serv.posFromString(posArgs[2], e.position.z)
+          const from = ctx.source?.position ?? e.position
+          let x = serv.posFromString(posArgs[0], from.x)
+          let y = serv.posFromString(posArgs[1], from.y)
+          let z = serv.posFromString(posArgs[2], from.z)
           x = Math.floor(x)
           y = Math.floor(y)
           z = Math.floor(z)

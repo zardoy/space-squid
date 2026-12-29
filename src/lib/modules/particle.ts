@@ -1,3 +1,5 @@
+import { placeOf } from '../command'
+import UserError from '../user_error'
 import { Vec3 } from 'vec3'
 
 export const server = function (serv: Server) {
@@ -36,7 +38,6 @@ export const server = function (serv: Server) {
     info: 'emit a particle at a position',
     usage: '/particle <id> [amount] [<sizeX> <sizeY> <sizeZ>]',
     tab: ['particle', 'number', 'number', 'number', 'number'],
-    onlyPlayer: true,
     op: true,
     parse (str) {
       const results = str.match(/(\d+)(?: (\d+))?(?: (\d+))?(?: (\d+))?(?: (\d+))?(?: (\d+))?/)
@@ -49,11 +50,12 @@ export const server = function (serv: Server) {
     },
     action ({ particle, amount, size }, ctx) {
       if (amount >= 100000) {
-        ctx.player.chat('You cannot emit more than 100,000 particles!')
-        return
+        throw new UserError('You cannot emit more than 100,000 particles!')
       }
-      ctx.player.chat('Emitting "' + particle + '" (count: ' + amount + ', size: ' + size.toString() + ')')
-      serv.emitParticle(particle, ctx.player.world, ctx.player.position, { count: amount, size })
+      const place = placeOf(ctx)
+      if (!place) throw new UserError('The console is nowhere')
+      ctx.player?.chat('Emitting "' + particle + '" (count: ' + amount + ', size: ' + size.toString() + ')')
+      serv.emitParticle(particle, place.world, place.position, { count: amount, size })
     }
   })
 }

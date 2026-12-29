@@ -9,7 +9,7 @@ export const player = function (player: Player, serv: Server, { version }: Optio
     player.sendBlock(position, block.stateId)
   }
   /** a protected block stays, with what is in it */
-  const mayDig = (position: Vec3) => serv.isBlockAllowed?.(position, 0, { player, type: 'updateWorld' }) ?? true
+  const mayDig = (position: Vec3) => (!player.world.getLoadedColumnAt(position)?.getBlock(new Vec3(position.x & 15, position.y, position.z & 15))?.name.endsWith('command_block') || serv.mayUseCommandBlocks(player)) && (serv.isBlockAllowed?.(position, 0, { player, type: 'updateWorld' }) ?? true)
 
   player._client.on('block_dig', ({ location, status, face, sequence }) => {
     if (status === 3 || status === 4) {

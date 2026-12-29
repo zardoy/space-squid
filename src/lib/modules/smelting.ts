@@ -2,6 +2,7 @@ import { Vec3 } from 'vec3'
 import type { Item } from 'prismarine-item'
 import { fuelTicks, CookingRecipe } from '../containers/gameData'
 import { getRenamedData } from '../../blockRenames'
+import type { ContainerAccess } from './containers'
 
 /**
  * Furnaces, blast furnaces and smokers: fuel burns, the input cooks into the output with the cooking recipes of the datapack (see `GameData`), the window shows the
@@ -82,11 +83,15 @@ export const server = (serv: Server, options: Options) => {
 
   // ---------------------------------------------------------------- block entity <-> state
   async function loadState (world: any, pos: Vec3, blockName: string): Promise<FurnaceState> {
+    await world.getColumnAt(pos)
+    return loadedState(world, pos, blockName)
+  }
+  function loadedState (world: any, pos: Vec3, blockName: string): FurnaceState {
     const key = stateKey(world, pos)
     const existing = active.get(key)
     if (existing) return existing
     const { containers } = serv
-    const entity = await containers.entityAt(world, pos)
+    const entity = containers.loadedEntityAt(world, pos)
     const num = (...names: string[]) => { for (const n of names) if (typeof entity?.[n]?.value === 'number') return entity[n].value as number; return 0 }
     const st: FurnaceState = {
       world, pos: pos.clone(), blockName: BASE_NAME(blockName), kind: KIND_OF[BASE_NAME(blockName)],
@@ -167,6 +172,7 @@ export const server = (serv: Server, options: Options) => {
   }
 
   const syncSlot = (st: FurnaceState, slot: number) => {
+    serv.blockUpdates.contents(st.world, st.pos)
     for (const [p, win] of st.windows) {
       st.syncing = true
       try { win.updateSlot(slot, st.slots[slot] as any) } finally { st.syncing = false }
@@ -235,6 +241,7 @@ export const server = (serv: Server, options: Options) => {
         if (slot > 2 || st.syncing) return
         st.slots[slot] = newItem
         st.dirty = true
+        serv.blockUpdates.contents(world, pos)
         if (slot === 2 && oldItem && (!newItem || newItem.count < oldItem.count)) {
           // the experience of the cooked items goes to the one who takes them
           const taken = oldItem.count - (newItem?.count ?? 0)
@@ -265,6 +272,25 @@ export const server = (serv: Server, options: Options) => {
     if (!flat) serv.onBlockInteraction('lit_furnace', ({ block, player }) => open(player, player.world, block.position, 'furnace'))
   })
 
+  serv.furnaceAt = (world, pos) => {
+    const name = world.getLoadedColumnAt(pos)?.getBlock(new Vec3(pos.x & 15, pos.y, pos.z & 15))?.name
+    if (!KIND_OF[name]) return undefined
+    const st = loadedState(world, pos, name), key = stateKey(world, pos)
+    return {
+      kind: 'furnace',
+      parts: [st.pos],
+      size: 3,
+      valid: () => active.get(key) === st,
+      items: () => st.slots,
+      accepts: (item, slot) => slot === 0 || slot === 1 && fuelOf(item) > 0,
+      set (slot, item) {
+        st.slots[slot] = item
+        st.dirty = true
+        syncSlot(st, slot)
+      }
+    }
+  }
+
   // a furnace that is broken drops its contents
   serv.furnaceBroken = async (world: any, pos: Vec3, blockName: string, drop: boolean) => {
     const key = stateKey(world, pos)
@@ -287,6 +313,8 @@ export const server = (serv: Server, options: Options) => {
 
 declare global {
   interface Server {
+    /** The furnace, blast furnace or smoker at `pos` in a loaded chunk: slot 0 is cooked, 1 is the fuel, 2 what comes out. Ask for it each time, a furnace with nothing to do is forgotten */
+    furnaceAt: (world: any, pos: Vec3) => ContainerAccess | undefined
     /** @internal */
     furnaceBroken: (world: any, pos: Vec3, blockName: string, drop: boolean) => Promise<void>
   }

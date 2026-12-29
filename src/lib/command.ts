@@ -1,10 +1,17 @@
+import type { Vec3 } from 'vec3'
 import UserError from './user_error'
 
+/** what runs a command when it is not a player: a command block */
+export interface CommandSource { world: any, position: Vec3, name: string, id?: undefined }
 export type Ctx<P extends boolean> = (P extends true ? {
   player: Player
+  source?: undefined
 } : {
   player?: Player
+  source?: CommandSource
 })
+/** where `~ ~ ~` and `@p` are. Nothing: the console */
+export const placeOf = (ctx: Ctx<false>): Player | CommandSource | undefined => ctx.player ?? ctx.source
 
 type NonFalsey<T> = T extends false ? never : NonNullable<T>
 
@@ -19,6 +26,7 @@ type AddParams<T, P extends boolean = false> = {
   action: (data: NonFalsey<T>, ctx: Ctx<P>) => any
   tab?: string[]
   merged?: boolean
+  /** `false`: not for command blocks */
   commandBlock?: boolean
 }
 
@@ -56,6 +64,7 @@ class Command {
       const passedArgs = resultsFound[1]
       if (wantedCommand.params.onlyConsole && ctx.player) return 'This command is console only'
       if (wantedCommand.params.onlyPlayer && !ctx.player) throw new UserError('This command is player only')
+      if (ctx.source && wantedCommand.params.commandBlock === false) throw new UserError('Command blocks may not use this command')
       if (wantedCommand.params.op && !op) return 'You do not have permission to use this command'
       const customArgsParser = wantedCommand.params.parse
       if (customArgsParser) {

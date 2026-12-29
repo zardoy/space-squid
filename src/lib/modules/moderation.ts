@@ -86,6 +86,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'op',
+    commandBlock: false,
     info: 'Op a player',
     usage: '/op <player>',
     tab: ['player'],
@@ -121,6 +122,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'deop',
+    commandBlock: false,
     info: 'Deop a player',
     usage: '/deop <player>',
     tab: ['player'],
@@ -154,6 +156,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'kick',
+    commandBlock: false,
     info: 'to kick a player',
     usage: '/kick <player> [reason]',
     tab: ['player', 'text'],
@@ -180,6 +183,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'ban',
+    commandBlock: false,
     info: 'to ban a player',
     usage: '/ban <player> [reason]',
     tab: ['player', 'text'],
@@ -265,6 +269,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'ban-ip',
+    commandBlock: false,
     info: 'bans a specific IP',
     usage: '/ban-ip <ip> [reason]',
     tab: ['text', 'text'],
@@ -293,6 +298,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'banlist',
+    commandBlock: false,
     info: 'Displays banlist.',
     usage: '/banlist',
     tab: [],
@@ -330,6 +336,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'pardon-ip',
+    commandBlock: false,
     info: 'to pardon a player by ip',
     usage: '/pardon-ip <ip>',
     tab: ['text'],
@@ -350,6 +357,7 @@ export const server = function (serv: Server, settings: Options) {
 
   serv.commands.add({
     base: 'pardon',
+    commandBlock: false,
     info: 'to pardon a player',
     usage: '/pardon <player>',
     tab: ['text'],

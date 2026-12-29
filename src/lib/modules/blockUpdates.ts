@@ -1,188 +1,73 @@
-import { performance } from 'perf_hooks'
+import { Vec3 } from 'vec3'
+import { blockTable } from '../redstone/blocks'
+import { Circuit, type Parts, type UpdateHandler } from '../redstone/circuit'
+import type { CustomWorld } from './world'
 
-class ChunkUpdates {
-  chunks: Map<string, { chunkX, chunkZ, updates }>
-  constructor() {
-    this.chunks = new Map()
+/** Tells blocks that they or their neighbours have changed, see `Circuit`. What redstone does then is in redstone.ts, hoppers.ts and commandBlocks.ts */
+
+export const server = (serv: Server) => {
+  // before 1.13 blocks have no states
+  const works = serv.supportFeature('theFlattening')
+  const circuits = new Map<CustomWorld, Circuit>(), handlers = new Map<string, UpdateHandler>(), parts: Parts = {}
+  const table = blockTable(serv.mcData)
+
+  function watch (world: CustomWorld) {
+    if (!works || circuits.has(world)) return
+    const circuit = new Circuit(serv, world, table, parts, handlers)
+    circuit.now = serv.tickCount
+    circuits.set(world, circuit)
+    const loaded = ({ x, z }: Vec3) => { circuit.loaded(x >> 4, z >> 4) }
+    const unloaded = ({ x, z }: Vec3) => { circuit.unloaded(x >> 4, z >> 4) }
+    world.on('chunkColumnLoad', loaded)
+    world.on('chunkColumnUnload', unloaded)
+    serv.cleanupFunctions?.push(() => { world.off('chunkColumnLoad', loaded); world.off('chunkColumnUnload', unloaded) })
+    for (const { chunkX, chunkZ } of world.getColumns()) circuit.loaded(+chunkX, +chunkZ)
   }
 
-  add (pos) {
-    const chunkX = Math.floor(pos.x / 16)
-    const chunkZ = Math.floor(pos.z / 16)
-    const key = `${chunkX},${chunkZ}`
-    if (!this.chunks.has(key)) {
-      this.chunks.set(key, { chunkX, chunkZ, updates: new Set() })
-    }
-    this.chunks.get(key)!.updates.add(pos)
+  serv.blockUpdates = {
+    limits: { ms: 15, blocks: 50_000 },
+    parts,
+    in: world => circuits.get(world),
+    changed: (world, { x, y, z }, before, after) => { circuits.get(world)?.changed(x, y, z, before, after) },
+    contents: (world, { x, y, z }) => { circuits.get(world)?.contents(x, y, z) }
   }
-
-  updateCount () {
-    let count = 0
-    for (const { updates } of this.chunks.values()) {
-      count += updates.size
-    }
-    return count
-  }
-
-  async getMultiBlockPackets (world) {
-    const packets = [] as any[]
-    for (const { chunkX, chunkZ, updates } of this.chunks.values()) {
-      const records = [] as any[]
-      for (const p of updates.values()) {
-        const state = await world.getBlockStateId(p)
-        records.push({
-          horizontalPos: ((p.x & 0xF) << 4) | (p.z & 0xF),
-          y: p.y,
-          blockId: state
-        })
-      }
-      packets.push({ chunkX, chunkZ, records })
-    }
-    return packets
-  }
-}
-
-export const server = (serv: Server, { version }: Options) => {
-  const mcData = serv.mcData
-
-  serv.MAX_UPDATES_PER_TICK = 10000
-
-  // Each world has its own block update queue
-  const worldUpdateQueue = new Map()
-
-  // We eliminate redundant block updates at this level
-  // by checking if the update is already in the queue.
-  const addUpdate = (updateQueue, updateSet, update) => {
-    const hash = update.pos + ',' + update.fromTick + ',' + update.tick + ',' + update.forceNotify
-    if (updateSet.has(hash)) return
-    updateSet.add(hash)
-    updateQueue.push(update)
-  }
-
-  serv.updateBlock = (world, pos, fromTick, tick, forceNotify = false, data = null) => {
-    // TODO: it would be better to know the list of loaded worlds at initialisation
-    if (!worldUpdateQueue.has(world)) {
-      worldUpdateQueue.set(world, { updateQueue: [], updateSet: new Set() })
-    }
-    const { updateQueue, updateSet } = worldUpdateQueue.get(world)
-    addUpdate(updateQueue, updateSet, { pos, fromTick, tick, forceNotify, data })
-    // TODO: use a binary heap to keep track of updates
-    updateQueue.sort((a, b) => a.tick - b.tick)
-  }
-
-  serv.notifyNeighborsOfStateChange = (world, pos, fromTick, tick, forceNotify = false, data = null) => {
-    // TODO: it would be better to know the list of loaded worlds at initialisation
-    if (!worldUpdateQueue.has(world)) {
-      worldUpdateQueue.set(world, { updateQueue: [], updateSet: new Set() })
-    }
-    const { updateQueue, updateSet } = worldUpdateQueue.get(world)
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(-1, 0, 0), fromTick, tick, forceNotify, data }) // east
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(1, 0, 0), fromTick, tick, forceNotify, data }) // west
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(0, -1, 0), fromTick, tick, forceNotify, data }) // down
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(0, 1, 0), fromTick, tick, forceNotify, data }) // up
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(0, 0, -1), fromTick, tick, forceNotify, data }) // north
-    addUpdate(updateQueue, updateSet, { pos: pos.offset(0, 0, 1), fromTick, tick, forceNotify, data }) // south
-    // TODO: use a binary heap to keep track of updates
-    updateQueue.sort((a, b) => a.tick - b.tick)
-  }
-
-  serv.notifyNeighborsOfStateChangeDirectional = (world, pos, dir, fromTick, tick, forceNotify = false, data = null) => {
-    // TODO: it would be better to know the list of loaded worlds at initialisation
-    if (!worldUpdateQueue.has(world)) {
-      worldUpdateQueue.set(world, { updateQueue: [], updateSet: new Set() })
-    }
-    const { updateQueue, updateSet } = worldUpdateQueue.get(world)
-    const p = pos.plus(dir)
-    if (dir.x !== 1) addUpdate(updateQueue, updateSet, { pos: p.offset(-1, 0, 0), fromTick, tick, forceNotify, data }) // east
-    if (dir.x !== -1) addUpdate(updateQueue, updateSet, { pos: p.offset(1, 0, 0), fromTick, tick, forceNotify, data }) // west
-    if (dir.y !== 1) addUpdate(updateQueue, updateSet, { pos: p.offset(0, -1, 0), fromTick, tick, forceNotify, data }) // down
-    if (dir.y !== -1) addUpdate(updateQueue, updateSet, { pos: p.offset(0, 1, 0), fromTick, tick, forceNotify, data }) // up
-    if (dir.z !== 1) addUpdate(updateQueue, updateSet, { pos: p.offset(0, 0, -1), fromTick, tick, forceNotify, data }) // north
-    if (dir.z !== -1) addUpdate(updateQueue, updateSet, { pos: p.offset(0, 0, 1), fromTick, tick, forceNotify, data }) // south
-    // TODO: use a binary heap to keep track of updates
-    updateQueue.sort((a, b) => a.tick - b.tick)
-  }
-
-  const updateHandlers = new Map()
-  /**
-   * The handler is called when a block of the given type is
-   * updated. The argument are world, block and tick.
-   * It should return true if the block changed its state
-   */
   serv.onBlockUpdate = (name, handler) => {
-    const block = mcData.blocksByName[name]
-    if (updateHandlers.has(block.id)) {
-      serv.warn(`onBlockUpdate handler was registered twice for ${name}`)
-    }
-    updateHandlers.set(block.id, handler)
+    if (!serv.mcData.blocksByName[name]) throw Error(`onBlockUpdate: there is no block ${name}`)
+    if (handlers.has(name)) serv.warn(`onBlockUpdate handler was registered twice for ${name}`)
+    handlers.set(name, handler)
   }
 
-  serv.on('tick', async (tickTime, curTick) => {
-    for (const [world, { updateQueue, updateSet }] of worldUpdateQueue.entries()) {
-      const start = performance.now()
+  serv.once('pluginsReady', () => { for (const world of Object.values(serv.worlds)) watch(world) })
+  serv.on('worldCreated' as any, watch)
+  serv.on('worldRemoved' as any, () => { for (const world of circuits.keys()) if (!Object.values(serv.worlds).includes(world)) circuits.delete(world) })
 
-      const chunkUpdates = new ChunkUpdates()
-      let updatesCount = 0
-      while (updatesCount < serv.MAX_UPDATES_PER_TICK && updateQueue.length > 0) {
-        if (updateQueue[0].tick > curTick) break // We are done for this tick
-
-        const { pos, fromTick, tick, data, forceNotify } = updateQueue.shift()
-        const hash = pos + ',' + fromTick + ',' + tick + ',' + forceNotify
-        updateSet.delete(hash)
-
-        // the neighbour of a changed block: it does not load its chunk, nobody would unload it again
-        if (!world.getLoadedColumnAt(pos)) continue
-        const block = await world.getBlock(pos)
-        block.position = pos
-
-        const handler = updateHandlers.get(block.type)
-        if (handler) {
-          const changed = await handler(world, block, fromTick, tick, data)
-          if (changed) {
-            chunkUpdates.add(pos)
-          } else if (forceNotify) {
-            serv.notifyNeighborsOfStateChange(world, pos, fromTick, tick)
-          }
-        } else if (forceNotify) {
-          serv.notifyNeighborsOfStateChange(world, pos, fromTick, tick)
-        }
-        updatesCount++
-      }
-
-      const multiBlockUpdates = await chunkUpdates.getMultiBlockPackets(world)
-      const players = serv.players.filter(p => p.world === world)
-      for (const chunkUpdate of multiBlockUpdates) {
-        // TODO: we could test if the chunk is within the view distance of the player
-        players.forEach(player => player._client.write('multi_block_change', chunkUpdate))
-      }
-
-      // TODO: chunkUpdates could also be used to update light
-
-      if (updatesCount > 0) {
-        const time = performance.now() - start
-        const fraction = (time * 100 / 50).toFixed(2)
-        const sentUpdates = chunkUpdates.updateCount()
-        if (updatesCount > 150) {
-          serv.info(`[Block Update] Made ${updatesCount} (${sentUpdates}) updates, ${updateQueue.length} remainings (${fraction}% of tickTime)`)
-        }
-      }
-    }
+  let slow = 0, turn = 0
+  serv.on('tick', (_time, tick) => {
+    // a world that needs all the time does not always come first
+    const all = [...circuits.values()], first = turn++ % all.length || 0, until = performance.now() + serv.blockUpdates.limits.ms
+    let finished = true
+    for (let i = 0; i < all.length; i++) finished = all[(first + i) % all.length].run(tick, until, serv.blockUpdates.limits.blocks) && finished
+    slow = finished ? 0 : slow + 1
+    if (slow === 100) serv.warn('There is more redstone than fits into a tick, for 5 seconds now: it runs slower')
   })
 }
+
 declare global {
   interface Server {
-    /** @internal */
-    "MAX_UPDATES_PER_TICK": number
-    /** Trigger a block update for the block in `world` at `pos`. `fromTick` is the current server tick `serv.tickCount`, `tick` is the future server tick when the update should be executed. When `forceNotify` is true, the block update will always trigger an update on the 6 direct neighbors, even when no handler is registered for this block type. `data` is an optional object that will be given to the handler. */
-    "updateBlock": (world: any, pos: any, fromTick: any, tick: any, forceNotify?: boolean, data?: null) => void
-    /** Similar to `serv.updateBlock` but will trigger an update on the 6 direct neighbors of `pos` but not on the block itself. */
-    "notifyNeighborsOfStateChange": (world: any, pos: any, fromTick: any, tick: any, forceNotify?: boolean, data?: null) => void
-    /** Similar to `serv.updateBlock` but will trigger an update on 5 of the direct neighbors of `pos.plus(dir)`, but not on the block at `pos` or `pos.plus(dir)`. */
-    'notifyNeighborsOfStateChangeDirectional': (world: any, pos: any, dir: any, fromTick: any, tick: any, forceNotify?: boolean, data?: null) => void
-    /** Register a handler that will be called when a block of the type `name` is updated. It should verify that the block state is still correct according to the game's rules. It is triggered when a neighboring block has been modified.
-     *
-     * The arguments of the handler are the world in which the update occurred, the block, fromTick the tick at which the update was triggered, the tick the update was scheduled to (current tick), and optional data (null most of the time) that can be used to transmit data between block updates. The handler should return true if the block was changed so the update manager can send a multiBlockChange packet for all the changes that occurred within the tick. The state of the block should be modified by using the world's setBlockXXX functions instead of serv.setBlock (that would send redundant updates to players).
-     */
-    'onBlockUpdate': (name: any, handler: any) => void
+    /** Called on the tick after a block with this name, or one next to it, has changed. The chunk is loaded. Read the world in it as it is now: several changes at once are one call. */
+    onBlockUpdate: (name: string, handler: UpdateHandler) => void
+    /** Redstone and everything else that reacts to its neighbours, see docs/redstone.md */
+    blockUpdates: {
+      /** What blocks may do in one tick, in all worlds together: milliseconds, and blocks in each world. The rest comes in the next ticks. */
+      limits: { ms: number, blocks: number }
+      /** @internal what each kind of block does */
+      parts: Parts
+      /** @internal */
+      in: (world: CustomWorld) => Circuit | undefined
+      /** @internal every written block comes here */
+      changed: (world: CustomWorld, position: Vec3, stateBefore: number, stateAfter: number) => void
+      /** Tell it when the slots of a container have changed and you did not use `containerAt`: comparators and hoppers look at it. */
+      contents: (world: CustomWorld, position: Vec3) => void
+    }
   }
 }
