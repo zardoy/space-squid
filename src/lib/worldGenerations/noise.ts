@@ -287,14 +287,17 @@ function generation (options: any = {}) {
     if (dimension === 'nether') return undefined
     const source = await getSource()
     if (!source.land) return undefined
-    const { coords: chunks, tops, blocks, biomes, palette } = await source.land(coords)
+    const { coords: chunks, tops, blocks, biomes, palette, crownBlocks, crownTops, crownLows } = await source.land(coords)
     const ids = biomeIdsFor(source.info)
     const stateIds = palette.map((name, i) => (i === 0 ? 0 : stateIdOfName(name)))
     return {
       chunks,
       states: Uint16Array.from(blocks, block => stateIds[block]),
       biomes: biomes.map(biome => ids[biome]),
-      tops: tops.map((top, i) => (stateIds[blocks[i]] === 0 ? NO_LAND : top + 1))
+      tops: tops.map((top, i) => (stateIds[blocks[i]] === 0 ? NO_LAND : top + 1)),
+      crownStates: crownBlocks.map(block => stateIds[block]),
+      crownTops: crownTops.map(top => (top === NO_LAND ? top : top + 1)),
+      crownLows
     }
   }
   /** block x/z of the world spawn from the climate (vanilla's spawn chunk); undefined outside the overworld or with an older minecraft-worldgen */

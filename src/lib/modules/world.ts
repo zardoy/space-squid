@@ -937,7 +937,7 @@ export interface WorldSpec {
   options?: Record<string, any>
 }
 
-/** The highest block of every column of some chunks: 256 values per chunk in the order z * 16 + x. */
+/** What some chunks look like from far away: 256 values per chunk in the order z * 16 + x. The leaves of trees are apart from what is below them. */
 export interface LandFromAbove {
   /** cx, cz of every chunk */
   chunks: Int32Array
@@ -947,6 +947,12 @@ export interface LandFromAbove {
   biomes: Uint16Array
   /** y above the block, -32768 where there is none */
   tops: Int16Array
+  /** state id of the leaves above it */
+  crownStates: Uint16Array
+  /** y above the leaves, -32768 where there are none */
+  crownTops: Int16Array
+  /** y of their lower side */
+  crownLows: Int16Array
 }
 
 export interface CustomWorld extends World {
