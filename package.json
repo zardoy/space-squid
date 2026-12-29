@@ -47,7 +47,7 @@
     "mc-bridge": "^0.1.1",
     "minecraft-data": "^3.117.0",
     "minecraft-protocol": "^1.68.0",
-    "minecraft-worldgen": "^0.1.8",
+    "minecraft-worldgen": "^0.1.10",
     "mkdirp": "^2.1.3",
     "node-gzip": "^1.1.2",
     "node-rsa": "^1.1.1",
