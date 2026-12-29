@@ -40,7 +40,7 @@ Operators in creative can place, change and dig them. Change the rule with `serv
 /setdata <x> <y> <z> <command>
 ```
 
-The window of the vanilla client works too. For clients without one, a click shows the command and what it said last in the chat.
+A click opens the window of the client, in vanilla and in the web client.
 
 - `~ ~ ~` and `@p` count from the block.
 - The rule `commandBlocksEnabled` turns all of them off.

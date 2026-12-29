@@ -19,6 +19,14 @@ const CHAIN = 1000
 /** ms until others get their turn within a chain */
 const SLICE = 25
 const LONGEST = 32_500
+/** vanilla keeps what a command said as a text component: JSON, and a plain string since 1.21.5 */
+const outputText = (saved: unknown) => {
+  if (typeof saved !== 'string') return ''
+  try {
+    const text = JSON.parse(saved)
+    return typeof text === 'string' ? text : typeof text?.text === 'string' ? text.text : saved
+  } catch { return saved }
+}
 const nextTask = async () => { await new Promise<void>(resolve => { typeof setImmediate === 'function' ? setImmediate(resolve) : setTimeout(resolve, 0) }) }
 
 export interface CommandBlockData {
@@ -56,14 +64,14 @@ export const server = (serv: Server) => {
     const pos = position.floored()
     if (!isCommandBlock(loadedBlock(world, pos))) return
     const entity = entityAt(world, pos), value = (name: string) => entity[name]?.value
-    return { command: value('Command') ?? '', auto: !!value('auto'), powered: !!value('powered'), output: value('LastOutput') ?? '', success: value('SuccessCount') ?? 0, name: value('CustomName') || '@' }
+    return { command: value('Command') ?? '', auto: !!value('auto'), powered: !!value('powered'), output: outputText(value('LastOutput')), success: value('SuccessCount') ?? 0, name: value('CustomName') || '@' }
   }
   function write (world: CustomWorld, pos: Vec3, { command, auto, powered, output, success }: Partial<CommandBlockData>) {
     const entity = entityAt(world, pos)
     if (command !== undefined) entity.Command = string(command.slice(0, LONGEST))
     if (auto !== undefined) entity.auto = byte(auto)
     if (powered !== undefined) entity.powered = byte(powered)
-    if (output !== undefined) entity.LastOutput = string(output.slice(0, 1000))
+    if (output !== undefined) entity.LastOutput = string(serv.mcData.version['>=']('1.21.5') ? output.slice(0, 1000) : JSON.stringify({ text: output.slice(0, 1000) }))
     if (success !== undefined) entity.SuccessCount = { type: 'int', value: success }
     world.saveAt(pos)
   }
@@ -174,12 +182,10 @@ export const server = (serv: Server) => {
     for (const { name } of serv.mcData.blocksArray.filter(block => block.name.endsWith('command_block'))) {
       serv.onBlockInteraction(name, ({ block, player }) => {
         if (!serv.mayUseCommandBlocks(player)) return false
-        const data = get(player.world, block.position)
-        if (!data) return false
-        // the client opens its window by itself and waits for this
+        if (!get(player.world, block.position)) return false
+        // the client opens its window with this
         const { version } = serv.mcData, type = version['>=']('1.21.4') ? 23 : version['>=']('1.19.3') ? 22 : version['>=']('1.18') ? 21 : 2
         player._client.write('tile_entity_data', { location: block.position, action: type, nbtData: { type: 'compound', name: '', value: entityAt(player.world, block.position) } })
-        player.chat(data.command ? `${data.command}${data.output ? `\n${serv.color.gray}${data.output}` : ''}` : 'No command yet: /setdata <x> <y> <z> <command>')
         return true
       })
     }
@@ -190,12 +196,13 @@ export const player = (player: Player, serv: Server) => {
   const MODES = ['chain_command_block', 'repeating_command_block', 'command_block']
   player._client.on('update_command_block', ({ location, command, mode, flags }: any) => {
     const pos = new Vec3(location.x, location.y, location.z), { world } = player, circuit = serv.blockUpdates.in(world)
-    if (!serv.mayUseCommandBlocks(player) || typeof command !== 'string' || pos.distanceTo(player.position) > 10) return
+    if (typeof command !== 'string' || pos.distanceTo(player.position) > 10) return
+    if (!serv.mayUseCommandBlocks(player)) { player.chat('Only operators in creative mode can change command blocks'); return }
     const block = circuit?.at(pos.x, pos.y, pos.z), name = MODES[mode]
     if (block?.kind !== 'command' || !name) return
     const next = circuit!.table(serv.mcData.blocksByName[name].defaultState!)
     void serv.setBlock(world, pos, stateWith(next, { facing: block.props.facing, conditional: !!(flags & 2) }), { player })
-    serv.commandBlocks.set(world, pos, { command, auto: !!(flags & 4) })
+    if (serv.commandBlocks.set(world, pos, { command, auto: !!(flags & 4) }) && command) player.chat(`Command set: ${command}`)
   })
 }
 

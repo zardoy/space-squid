@@ -164,6 +164,14 @@ test('/setblock with data, /setdata, and the window of the game; not for everybo
   client.received.length = 0
   await client.clickBlock(b.at(0, 0, 0))
   expect(client.last('tile_entity_data').nbtData.value.Command.value).toBe('say window')
+  // what a command has said is a text for vanilla clients, and readable for us
+  await b.put(0, 0, 0, 'command_block')
+  serv.commandBlocks.set(b.world, b.at(0, 0, 0), { command: 'gibberish "x"' })
+  await pulse(1, 0, 0)
+  await client.clickBlock(b.at(0, 0, 0))
+  const { value: saved } = client.last('tile_entity_data').nbtData.value.LastOutput
+  expect([JSON.parse(saved).text, data(0, 0, 0).output !== '']).toEqual([data(0, 0, 0).output, true])
+  serv.commandBlocks.set(b.world, b.at(0, 0, 0), { command: 'say window' })
   for (const [op, gameMode] of [[false, 1], [true, 0]] as const) {
     Object.assign(player, { op, gameMode })
     await client.send('update_command_block', { location: { x, y, z }, command: 'say bad', mode: 2, flags: 4 })
