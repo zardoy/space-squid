@@ -34,8 +34,10 @@ export interface CommandBlockData {
   /** always active: it needs no redstone */
   auto: boolean
   powered: boolean
-  /** what the last command has said */
+  /** what the last command has said, nothing while `trackOutput` is off */
   output: string
+  /** remember what commands say. On in a new block */
+  trackOutput: boolean
   /** 0: the last command did nothing or was wrong */
   success: number
   /** what it is called in the chat, `@` without a name */
@@ -64,14 +66,16 @@ export const server = (serv: Server) => {
     const pos = position.floored()
     if (!isCommandBlock(loadedBlock(world, pos))) return
     const entity = entityAt(world, pos), value = (name: string) => entity[name]?.value
-    return { command: value('Command') ?? '', auto: !!value('auto'), powered: !!value('powered'), output: outputText(value('LastOutput')), success: value('SuccessCount') ?? 0, name: value('CustomName') || '@' }
+    return { command: value('Command') ?? '', auto: !!value('auto'), powered: !!value('powered'), output: outputText(value('LastOutput')), trackOutput: value('TrackOutput') !== 0, success: value('SuccessCount') ?? 0, name: value('CustomName') || '@' }
   }
-  function write (world: CustomWorld, pos: Vec3, { command, auto, powered, output, success }: Partial<CommandBlockData>) {
+  function write (world: CustomWorld, pos: Vec3, { command, auto, powered, output, trackOutput, success }: Partial<CommandBlockData>) {
     const entity = entityAt(world, pos)
+    if (trackOutput !== undefined) entity.TrackOutput = byte(trackOutput)
     if (command !== undefined) entity.Command = string(command.slice(0, LONGEST))
     if (auto !== undefined) entity.auto = byte(auto)
     if (powered !== undefined) entity.powered = byte(powered)
-    if (output !== undefined) entity.LastOutput = string(serv.mcData.version['>=']('1.21.5') ? output.slice(0, 1000) : JSON.stringify({ text: output.slice(0, 1000) }))
+    if (entity.TrackOutput?.value === 0) delete entity.LastOutput
+    else if (output !== undefined) entity.LastOutput = string(serv.mcData.version['>=']('1.21.5') ? output.slice(0, 1000) : JSON.stringify({ text: output.slice(0, 1000) }))
     if (success !== undefined) entity.SuccessCount = { type: 'int', value: success }
     world.saveAt(pos)
   }
@@ -202,7 +206,7 @@ export const player = (player: Player, serv: Server) => {
     if (block?.kind !== 'command' || !name) return
     const next = circuit!.table(serv.mcData.blocksByName[name].defaultState!)
     void serv.setBlock(world, pos, stateWith(next, { facing: block.props.facing, conditional: !!(flags & 2) }), { player })
-    if (serv.commandBlocks.set(world, pos, { command, auto: !!(flags & 4) }) && command) player.chat(`Command set: ${command}`)
+    if (serv.commandBlocks.set(world, pos, { command, auto: !!(flags & 4), trackOutput: !!(flags & 1) }) && command) player.chat(`Command set: ${command}`)
   })
 }
 
@@ -212,7 +216,7 @@ declare global {
       /** The command block at a position in a loaded chunk, nothing when there is none */
       get: (world: CustomWorld, position: Vec3) => CommandBlockData | undefined
       /** Changes some of its data. False when there is no command block */
-      set: (world: CustomWorld, position: Vec3, data: Partial<Pick<CommandBlockData, 'command' | 'auto'>>) => boolean
+      set: (world: CustomWorld, position: Vec3, data: Partial<Pick<CommandBlockData, 'command' | 'auto' | 'trackOutput'>>) => boolean
     }
     /** Operators in creative, like in vanilla. Replace it for other rules */
     mayUseCommandBlocks: (player: Player) => boolean

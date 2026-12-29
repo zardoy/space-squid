@@ -743,8 +743,8 @@ export const player = function (player: Player, serv: Server, settings: Options)
       for (const key in column.blockEntities ?? []) {
         const blockEntity = column.blockEntities[key]
         const [x, y, z] = key.split(',').map(a => parseInt(a))
-        // data of plugins is not for the client
-        if (serv.blockData.has(player.world, { x, y, z })) continue
+        // data of plugins is not for the client, and commands are only for those who ask and may (commandBlocks.ts, blockEntityQuery.ts)
+        if (serv.blockData.has(player.world, { x, y, z }) || /command_block$/.test(blockEntity?.id?.value)) continue
         const actionPerBlockName = {
           mobspawner: 1,
           control: 2

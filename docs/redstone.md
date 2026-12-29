@@ -40,7 +40,7 @@ Operators in creative can place, change and dig them. Change the rule with `serv
 /setdata <x> <y> <z> <command>
 ```
 
-A click opens the window of the client, in vanilla and in the web client.
+A click opens the window of the client, in vanilla and in the web client. Commands are not sent with the chunks: only operators can read them, with a click or with `query_block_nbt`.
 
 - `~ ~ ~` and `@p` count from the block.
 - The rule `commandBlocksEnabled` turns all of them off.
@@ -65,7 +65,7 @@ serv.commands.add({
 
 `ctx.player` is empty in a command block. A command failed when it throws a `UserError` or returns `{ error }`: then conditional blocks behind it do not run and a comparator reads 0.
 
-From code: `serv.commandBlocks.get(world, position)` and `serv.commandBlocks.set(world, position, { command, auto })`.
+From code: `serv.commandBlocks.get(world, position)` and `serv.commandBlocks.set(world, position, { command, auto, trackOutput })`. Without `trackOutput` it does not keep what its command says.
 
 ## For plugins
 

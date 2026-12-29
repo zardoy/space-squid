@@ -159,7 +159,7 @@ test('/setblock with data, /setdata, and the window of the game; not for everybo
   expect([b.name(0, 0, 0), b.props(0, 0, 0).facing, data(0, 0, 0)]).toMatchObject(['repeating_command_block', 'up', { command: 'say "a } b"', auto: true }])
   await player.handleCommand(`setdata ${x} ${y} ${z} say new one`)
   expect(data(0, 0, 0).command).toBe('say new one')
-  await client.send('update_command_block', { location: { x, y, z }, command: 'say window', mode: 2, flags: 2 })
+  await client.send('update_command_block', { location: { x, y, z }, command: 'say window', mode: 2, flags: 3 })
   expect([b.name(0, 0, 0), b.props(0, 0, 0), data(0, 0, 0)]).toMatchObject(['command_block', { facing: 'up', conditional: 'true' }, { command: 'say window', auto: false }])
   client.received.length = 0
   await client.clickBlock(b.at(0, 0, 0))
@@ -184,6 +184,39 @@ test('/setblock with data, /setdata, and the window of the game; not for everybo
   Object.assign(player, { op: true, gameMode: 1 })
   await client.clickBlock(b.at(3, -1, 0))
   expect(b.name(3, 0, 0)).toBe('command_block')
+})
+test('the last output can be switched off', async () => {
+  await start()
+  const client = await serv.join(), { player } = client, { x, y, z } = b.at(0, 0, 0)
+  Object.assign(player, { op: true, gameMode: 1, position: b.at(1, 0, 1) })
+  await block(0, 0, 0, 'testforblock ~ ~ ~ command_block')
+  await pulse(1, 0, 0)
+  expect(data(0, 0, 0)).toMatchObject({ trackOutput: true, output: expect.stringMatching(/./) })
+  await client.send('update_command_block', { location: { x, y, z }, command: 'testforblock ~ ~ ~ command_block', mode: 2, flags: 0 })
+  expect(data(0, 0, 0)).toMatchObject({ trackOutput: false, output: '' })
+  await pulse(1, 0, 0)
+  expect(data(0, 0, 0)).toMatchObject({ output: '', success: 1 })
+  await client.send('update_command_block', { location: { x, y, z }, command: 'testforblock ~ ~ ~ command_block', mode: 2, flags: 1 })
+  await pulse(1, 0, 0)
+  expect(data(0, 0, 0).output).not.toBe('')
+})
+test('commands are not sent with chunks, only operators can read them', async () => {
+  await start()
+  await block(0, 0, 0, 'say secret')
+  serv.looseProtocolMode = true
+  const client = await serv.join(), { player } = client, location = b.at(0, 0, 0)
+  await player.sendChunk(location.x >> 4, location.z >> 4, await b.world.getColumnAt(location) as any)
+  expect(JSON.stringify(client.received)).not.toContain('secret')
+  player.op = false
+  await client.send('query_block_nbt', { transactionId: 1, location })
+  expect(client.last('nbt_query_response')).toBeUndefined()
+  player.op = true
+  await client.send('query_block_nbt', { transactionId: 2, location })
+  expect(client.last('nbt_query_response')).toMatchObject({ transactionId: 2, nbt: { value: { Command: { value: 'say secret' } } } })
+  await client.send('query_block_nbt', { transactionId: 3, location: b.at(1, 0, 0) })
+  expect(client.last('nbt_query_response')).toEqual({ transactionId: 3, nbt: undefined })
+  await client.send('query_block_nbt', { transactionId: 4, location: new Vec3(1e6, 0, 0) })
+  expect(client.last('nbt_query_response').transactionId).toBe(4)
 })
 test('it keeps its command and goes on after a restart, and leaves nothing behind when it is gone', async () => {
   folder = await mkdtemp(`${tmpdir()}/squid-commands-`)
