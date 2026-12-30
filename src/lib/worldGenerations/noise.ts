@@ -32,6 +32,7 @@ const SOURCE_VERSION = '26.3'
  *  - `settings`: explicit noise settings id (overrides `dimension` / `preset`).
  *  - `recipe`: custom dimension, see minecraft-worldgen `src/recipe` and docs/worlds.md: a built-in name (`mining` | `islands` | `chaos`), `{ builtin, options }`,
  *    `{ script: '/path/recipe.js', options }` or a complete recipe object. A built-in recipe name is also accepted as `preset`.
+ *  - `independentTrees`: trees do not depend on the order in which chunks are generated (default true; false = exactly where vanilla puts them).
  *  - `workers`: worker_threads used for generation (default min(4, cpus-1), env `MC_WORLDGEN_WORKERS`; 0 = in-process).
  *  - `workerFactory` (browser hosts): `(index) => new Worker(...)`; chunks are then generated in Web Workers (count: `workers`,
  *    default min(4, hardwareConcurrency-1)). The worker script is `minecraft-worldgen/dist/worker/web-entry` bundled by the host. The datapack zip
@@ -58,6 +59,8 @@ function generation (options: any = {}) {
   }
 
   const seed = parseWorldSeed(options.seed)
+  // the land seen from far away has the trees that will really be there; with vanilla's random numbers they depend on where the player comes from
+  const independentTrees: boolean = options.independentTrees ?? true
   const workers: number | undefined = options.workers
   const workerFactory: WebWorkerFactory | undefined = options.workerFactory
   const createSource = (): Promise<ChunkSource> => (async () => {
@@ -69,7 +72,7 @@ function generation (options: any = {}) {
       const urls = global === undefined ? undefined : Array.isArray(global) ? global : [global]
       if (urls?.length && workerFactory && workers !== 0) {
         // Web Workers fetch the (HTTP-cached / data: / blob:) datapack themselves instead of receiving a copy each
-        return createChunkSource({ seed: seed.toString(), datapackUrl: urls.length === 1 ? urls[0] : urls, settings: settingsId, recipe, maxCachedChunks: options.maxCachedChunks ?? 160 }, workers, workerFactory)
+        return createChunkSource({ seed: seed.toString(), datapackUrl: urls.length === 1 ? urls[0] : urls, settings: settingsId, recipe, independentTrees, maxCachedChunks: options.maxCachedChunks ?? 160 }, workers, workerFactory)
       }
       if (urls?.length) {
         zipBuffers = await Promise.all(urls.map(async (url, i) => {
@@ -79,7 +82,7 @@ function generation (options: any = {}) {
         }))
       }
     }
-    return createChunkSource({ seed: seed.toString(), jars: options.jars, zipBuffers, settings: settingsId, recipe }, workers, workerFactory)
+    return createChunkSource({ seed: seed.toString(), jars: options.jars, zipBuffers, settings: settingsId, recipe, independentTrees }, workers, workerFactory)
   })()
   // created lazily: a dimension nobody visits does not start a worker pool
   let sourceP: Promise<ChunkSource> | undefined
