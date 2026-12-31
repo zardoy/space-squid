@@ -1,3 +1,9 @@
+// reasons of game_state_change
+const START_RAINING = 1
+const STOP_RAINING = 2
+/** How strong it is, 0 to 1. Without it clients show no rain. */
+const RAIN_LEVEL = 7
+
 export const server = function (serv: Server) {
   serv.commands.add({
     base: 'weather',
@@ -15,12 +21,10 @@ export const server = function (serv: Server) {
       return { condition }
     },
     action ({ condition }) {
-      serv.raining = condition === 'rain'
-      if (condition === 'rain') {
-        serv._writeAll('game_state_change', { reason: 2, gameMode: 0 })
-      } else if (condition === 'clear') {
-        serv._writeAll('game_state_change', { reason: 1, gameMode: 0 })
-      }
+      const isRaining = condition === 'rain'
+      serv.raining = isRaining
+      serv._writeAll('game_state_change', { reason: isRaining ? START_RAINING : STOP_RAINING, gameMode: 0 })
+      serv._writeAll('game_state_change', { reason: RAIN_LEVEL, gameMode: isRaining ? 1 : 0 })
     }
   })
 }
